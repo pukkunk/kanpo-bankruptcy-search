@@ -580,6 +580,19 @@ OCRテキストは、検索結果の確認や検索条件の調整に利用で�
 
 ```text
 検索結果
+スクリプト版数: 0.0.9
+Python版数: 3.11.3 (64bit)
+ライブラリ版数:
+  pypdfium2: 5.15.2
+  Pillow: 13.0.0
+  ini_cfg_parser: 0.1.11
+OCRエンジン: ndlocr-lite 2.0.0
+解像度: 300 DPI
+NDL OCR-Lite det-conf-threshold: 0.30
+NDL OCR-Lite det-score-threshold: 0.20
+NDL OCR-Lite det-iou-threshold: 0.20
+エッジ強調: 0
+================================================================================
 入力PDF: D:\data\kanpo_search\20260901h01780full00010032.pdf
 裁判所: *地方裁判所*
 氏名: 指定なし
