@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import argparse
+import csv
 import fnmatch
 from difflib import SequenceMatcher
 from importlib.metadata import PackageNotFoundError, version as package_version 
@@ -46,7 +47,7 @@ except ImportError as e:
 OK_VAL = 0
 NG_VAL = 1
 
-__version_short__ = f"0.0.8, python={platform.python_version()} {platform.architecture()[0]}"
+__version_short__ = f"0.0.9, python={platform.python_version()} {platform.architecture()[0]}"
 __version__ = f"{__version_short__}\n"
 __copyright__ = "pukkunk"
 __author__ = "pukkunk"
@@ -57,14 +58,14 @@ SCR_PATH = Path(__file__).resolve()
 # 実行時のカレントフォルダ
 BASE_FOLDER = Path.cwd()
 
-def main(args=None) -> None:
+def main(args=None) -> int:
     DEFAULT_INI = get_inifile()
     all_start_time = time.perf_counter()
     parser = argparse.ArgumentParser(
         prog=SCR_PATH.name,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=textwrap.dedent(
-            f"""\
+            f"""\\
             version={__version__}
             官報をOCRでテキスト化し、
             INIで指定した裁判所と、必要に応じて氏名で抽出します。
@@ -81,31 +82,33 @@ def main(args=None) -> None:
         "-v", "--version", action="version",
         version=f"{SCR_PATH.name} version={__version__}",
     )
+    # 入力PDF指定と入力フォルダ指定は排他にする。
+    source_group = parser.add_mutually_exclusive_group(required=True)
+    source_group.add_argument(
+        "-f", "--sourcepdf", nargs="+", help="入力する官報PDF（複数指定可）"
+    )
+    source_group.add_argument(
+        "-s", "--sourcedir", help="入力PDFが格納されたフォルダ（直下のPDFを対象）"
+    )
+    # 出力先フォルダを明示指定する。
+    parser.add_argument("-o", "--output", required=True, help="出力フォルダ")
     parser.add_argument(
-        "input_pdf",
-        nargs="+",
-        help="入力する官報PDF（複数指定可）",
+        "-n", "--name", help="氏名。指定した場合は裁判所 AND 氏名で絞り込みます。"
     )
     parser.add_argument(
-        "-n", "--name",
-        help="氏名。指定した場合は裁判所 AND 氏名で絞り込みます。",
+        "-c", "--config", default=str(DEFAULT_INI),
+        help=f"INIファイル。既定値: {DEFAULT_INI.name}"
     )
     parser.add_argument(
-        "-c", "--config",
-        default=str(DEFAULT_INI),
-        help=f"INIファイル。既定値: {DEFAULT_INI.name}",
-    )
-    parser.add_argument(
-        "-p",
-        "--pages",
+        "-p", "--pages",
         help="処理するページを指定（例: 7-10,11,13 / 10- / -10）"
     )
 
     parsed = parser.parse_args(args)
     ini_path = Path(parsed.config).resolve()
+    output_dir = Path(parsed.output).expanduser().resolve()
 
     if not ini_path.is_file():
-        # -c未指定の既定INIは自動作成する。
         if parsed.config == str(DEFAULT_INI):
             try:
                 create_default_ini(ini_path)
@@ -117,26 +120,70 @@ def main(args=None) -> None:
             print(f"指定されたINIファイルが見つかりません: {ini_path}")
             return NG_VAL
 
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"出力フォルダを作成できません: {output_dir}: {e}")
+        return NG_VAL
+
+    # 入力PDF一覧。フォルダ指定時は直下のPDFのみを対象とする。
+    if parsed.sourcepdf:
+        input_files = [Path(item).expanduser().resolve() for item in parsed.sourcepdf]
+    else:
+        source_dir = Path(parsed.sourcedir).expanduser().resolve()
+        if not source_dir.is_dir():
+            print(f"入力フォルダが見つかりません: {source_dir}")
+            return NG_VAL
+        input_files = sorted(
+            (item.resolve() for item in source_dir.iterdir()
+             if item.is_file() and item.suffix.lower() == ".pdf"),
+            key=lambda item: item.name.lower(),
+        )
+
+    if not input_files:
+        print("処理対象のPDFがありません。")
+        return NG_VAL
+
+    # CSVログは既存ファイルに追記する。
+    log_path = output_dir / "kanpo_search_log.csv"
+    write_header = not log_path.exists() or log_path.stat().st_size == 0
     result = OK_VAL
-    for input_pdf in parsed.input_pdf:
-        start_time = time.perf_counter()
-        pdf_path = Path(input_pdf).resolve()
 
-        if not pdf_path.is_file():
-            print(f"入力PDFが見つかりません: {pdf_path}")
-            result = NG_VAL
-            continue
+    with log_path.open("a", newline="", encoding="utf-8-sig" if write_header else "utf-8") as log_fp:  #修正
+        log_writer = csv.writer(log_fp)
+        if write_header:
+            log_writer.writerow(["ファイル名", "結果", "詳細"])
 
-        try:
-            if process_pdf(pdf_path, ini_path, parsed.name, parsed.pages) != OK_VAL:
+        for pdf_path in input_files:
+            start_time = time.perf_counter()
+            if not pdf_path.is_file():
+                detail = f"入力ファイルが見つかりません: {pdf_path}"
+                print(detail)
+                log_writer.writerow([pdf_path.name, "NG", detail])
+                log_fp.flush()
                 result = NG_VAL
-        except Exception as e:
-            print(f"ERROR: {e}")
-            result = NG_VAL
-        elapsed_time = time.perf_counter() - start_time
-        print(f"処理時間: {elapsed_time:.2f} 秒")
+                continue
+
+            try:
+                status, detail = process_pdf(
+                    pdf_path, ini_path, parsed.name, parsed.pages, output_dir
+                )
+                print(f"{status}: {pdf_path.name} ({detail})")
+                log_writer.writerow([pdf_path.name, status, detail])
+                if status == "NG":
+                    result = NG_VAL
+            except Exception as e:
+                detail = f"{type(e).__name__}: {e}".replace("\r", " ").replace("\n", " ")
+                print(f"ERROR: {pdf_path.name}: {detail}")
+                log_writer.writerow([pdf_path.name, "NG", detail])
+                result = NG_VAL
+
+            log_fp.flush()
+            elapsed_time = time.perf_counter() - start_time
+            print(f"処理時間: {elapsed_time:.2f} 秒")
 
     elapsed_time = time.perf_counter() - all_start_time
+    print(f"ログファイル: {log_path}")
     print(f"total処理時間: {elapsed_time:.2f} 秒")
     return result
 
@@ -747,7 +794,7 @@ def detect_body_horizontal_bounds(image, columns):
     return left, right
 
 
-def process_pdf(pdf_path, ini_path, name, page_spec=None):
+def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):  #修正
     """PDFをOCRし、次の段・次のページに続く公告を結合して抽出する。"""
     ini_parser = read_ini(ini_path)
 
@@ -758,6 +805,13 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None):
     language = ini_parser.get("OCR", "言語")
     psm = ini_parser.get("OCR", "PSM")
     dpi = ini_parser.get("OCR", "解像度")
+    # 出力先を指定フォルダに統一し、既存ファイルがあれば処理しない。
+    output_dir = Path(output_dir).resolve() if output_dir else pdf_path.parent
+    output_path = output_dir / (pdf_path.stem + f"_{dpi}dpi.txt")
+    ocr_output_path = output_dir / (pdf_path.stem + f"_{dpi}dpi_ocr.txt")
+    if output_path.exists() or ocr_output_path.exists():
+        return "SKIP", "保存済み"
+
     det_conf_threshold = ini_parser.get("OCR", "det_conf_threshold")
     if not math.isfinite(det_conf_threshold) or not 0.0 <= det_conf_threshold <= 1.0:
         raise ValueError("[OCR] det_conf_thresholdは0.0～1.0を指定してください。")
@@ -804,9 +858,6 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None):
 
     if columns < 1:
         raise ValueError("段組数は1以上を指定してください。")
-
-    output_path = pdf_path.with_name(pdf_path.stem + f"_{dpi}dpi.txt")
-    ocr_output_path = pdf_path.with_name(pdf_path.stem + f"_{dpi}dpi_ocr.txt")
 
     if intermediate_output not in (0, 1):
         raise ValueError("[OCR] 中間データ出力は0または1を指定してください。")
@@ -987,7 +1038,7 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None):
     # 中間OCRデータを、入力PDFと同じフォルダーに保存する。
     # ページ・段番号を残すため、検索処理とは独立した確認用データとする。
     if intermediate_output == 1:
-        with open(ocr_output_path, "w", encoding=output_encoding) as fp:
+        with open(ocr_output_path, "x", encoding=output_encoding) as fp:  # 上書き禁止
             fp.write(f"入力PDF: {pdf_path}\n")
             fp.write("=" * 80 + "\n\n")
             for chunk in chunks:
@@ -1094,7 +1145,7 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None):
         )
     print(f"公告検索: {time.perf_counter() - start_time:.2f}秒", flush=True)
 
-    with open(output_path, "w", encoding=output_encoding) as fp:
+    with open(output_path, "x", encoding=output_encoding) as fp:  # 上書き禁止
         fp.write("検索結果\n")
         fp.write(f"スクリプト版数: {__version_short__.split(',')[0]}\n")
         fp.write(f"Python版数: {platform.python_version()} ({platform.architecture()[0]})\n")
@@ -1130,7 +1181,7 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None):
 
     print(f"出力TXT : {output_path}")
     print(f"該当件数: {len(matches)}")
-    return OK_VAL
+    return "OK", len(matches)  # 該当件数をログへ返す
 
 def parse_page_ranges(page_spec, total_pages):
     """ページ指定文字列を処理対象ページ番号の集合に変換する。"""
