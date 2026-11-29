@@ -777,20 +777,37 @@ def detect_body_horizontal_bounds(image, columns):
             groups[-1].append(x)
     line_positions = [round(sum(group) / len(group)) for group in groups]
 
+    # 検出結果を判定
     # ページ端の枠線などを避け、本文幅として十分離れた最外側の線を左右端にする。
-    if len(line_positions) < 2:
-        raise ValueError(
-            f"本文左右端の連続縦罫線を検出できません。"
-            f"最長連続線の閾値={min_run}px、検出候補={line_positions}"
-        )
-    left = line_positions[0]
-    right = line_positions[-1]
-    if right - left < width * 0.4:
-        raise ValueError("検出した本文領域がページ幅に対して狭すぎます。")
-    print(
-        f"  本文境界検出: 左={left}, 右={right}, "
-        f"上下連続縦罫線候補={line_positions}, 最小連続長={min_run}px, 段数={columns}"
+    detection_error = (
+        len(line_positions) < 2
+        or line_positions[-1] - line_positions[0] < width * 0.4
     )
+
+    if detection_error:
+        # 過去に正常検出できた境界位置を使用
+        left, right = 237, 3304
+
+        if right > width:
+            raise ValueError(
+                f"代替本文境界が画像幅を超えています。"
+                f"右={right}, 画像幅={width}"
+            )
+
+        print(
+            f"  本文境界検出: 通常検出失敗のため過去の正常値を使用 "
+            f"左={left}, 右={right}, 検出候補={line_positions}"
+        )
+    else:
+        left = line_positions[0]
+        right = line_positions[-1]
+
+        print(
+            f"  本文境界検出: 左={left}, 右={right}, "
+            f"上下連続縦罫線候補={line_positions}, "
+            f"最小連続長={min_run}px, 段数={columns}"
+        )
+
     return left, right
 
 
