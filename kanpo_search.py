@@ -149,7 +149,7 @@ def main(args=None) -> int:
     write_header = not log_path.exists() or log_path.stat().st_size == 0
     result = OK_VAL
 
-    with log_path.open("a", newline="", encoding="utf-8-sig" if write_header else "utf-8") as log_fp:  #修正
+    with log_path.open("a", newline="", encoding="utf-8-sig" if write_header else "utf-8") as log_fp:
         log_writer = csv.writer(log_fp)
         if write_header:
             log_writer.writerow(["ファイル名", "結果", "詳細"])
@@ -794,7 +794,7 @@ def detect_body_horizontal_bounds(image, columns):
     return left, right
 
 
-def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):  #修正
+def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     """PDFをOCRし、次の段・次のページに続く公告を結合して抽出する。"""
     ini_parser = read_ini(ini_path)
 
