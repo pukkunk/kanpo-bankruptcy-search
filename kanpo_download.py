@@ -128,7 +128,7 @@ def main():
 
             print(
                 f"[{i}/{total}] {status} "
-                f"{item['path']}"
+                f"{Path(item['path']).name}"
             )
 
             #SKIPはローカル処理のみなので待機しない
@@ -319,7 +319,7 @@ def download_pdf(item):
 
     repo = f"kanpo-{year}"
 
-    save_path = BASE_DIR / str(year) / Path(path)
+    save_path = BASE_DIR / Path(path).name
 
     save_path.parent.mkdir(
         parents=True,
