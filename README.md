@@ -25,6 +25,7 @@
 - 公告見出しのあいまい検索を設定可能
 - OCR処理前の画像のエッジ強調レベルとパラメータを設定可能
 - NDL OCR-Liteの実行デバイス（CPU / CUDA）を指定可能
+- 官報PDFの一括ダウンロード（[使い方はこちら](kanpo_download.md)）
 
 ## 動作環境
 
@@ -47,6 +48,9 @@ kanpo-bankruptcy-search/
 ├── pyproject.toml
 ├── README.md
 ├── requirements.txt
+├── kanpo_download.py
+├── kanpo_download.ini       # 初回実行時に自動作成
+├── kanpo_download.md        # ダウンロード機能の説明
 └── uv.lock
 ```
 
@@ -143,6 +147,7 @@ requirements.txt の内容：
 pypdfium2
 ini_cfg_parser
 Pillow
+requests
 ```
 
 pipでインストールした場合は、スクリプトをPythonから直接実行します。

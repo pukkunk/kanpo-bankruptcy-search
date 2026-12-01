@@ -1,3 +1,4 @@
 pypdfium2
 ini_cfg_parser
 Pillow
+requests
