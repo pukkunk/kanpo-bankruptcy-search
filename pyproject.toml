@@ -11,6 +11,7 @@ dependencies = [
     "ini-cfg-parser>=0.1.11",
     "pillow>=13.0.0",
     "pypdfium2>=5.15.2",
+    "requests>=2.34.2",
 ]
 
 [project.scripts]
