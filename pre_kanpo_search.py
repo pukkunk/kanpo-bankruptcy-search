@@ -1,0 +1,292 @@
+# -*- coding: utf-8 -*-
+"""官報PDFの事前判定を行い、kanpo_search.pyを起動する。"""
+
+import argparse
+import configparser
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+try:
+    import pypdfium2 as pdfium
+except ImportError as e:
+    print(
+        "pypdfium2 がインストールされていません。\n"
+        "uv add pypdfium2 でインストールしてください。\n"
+        f"詳細: {e}"
+    )
+    raise SystemExit(1)
+
+
+__version__ = "0.1.0"
+
+
+def main(args=None) -> int:
+    """コマンドライン引数を解析し、対象PDFごとに事前判定・検索を行う。"""
+    parser = argparse.ArgumentParser(
+        description="官報PDFを事前判定し、該当ページ以降をkanpo_search.pyで検索します。"
+    )
+    parser.add_argument(
+        "-i", "--ini",
+        default="kanpo_search.ini",
+        help="設定INIファイル（既定値: kanpo_search.ini）",
+    )
+
+    # 入力PDF指定と入力フォルダー指定は排他的にする。  #修正
+    source_group = parser.add_mutually_exclusive_group(required=True)
+    source_group.add_argument(
+        "-f", "--sourcepdf",
+        nargs="+",
+        help="入力PDFファイル（複数指定可）",
+    )
+    source_group.add_argument(
+        "-s", "--sourcedir",
+        help="入力PDFが格納されたフォルダー（直下のPDFが対象）",
+    )
+    parser.add_argument(
+        "-o", "--output",
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"検索結果の出力フォルダー（既定値: {DEFAULT_OUTPUT_DIR}）",
+    )
+    parser.add_argument(
+        "-v", "--version",
+        action="version",
+        version=f"%(prog)s version={__version__}",
+    )
+
+    parsed = parser.parse_args(args)
+    ini_path = Path(parsed.ini).expanduser().resolve()
+    output_dir = Path(parsed.output).expanduser().resolve()
+
+    if not ini_path.is_file():
+        print(f"INIファイルが見つかりません: {ini_path}")
+        return 1
+
+    try:
+        settings = read_settings(ini_path)
+        detect_word = settings["detect_word"]
+        search_mode = settings["kanpo_search_mode"]
+
+        if search_mode not in ("script", "exe"):
+            raise ValueError(
+                "[事前処理] kanpo_search_mode は script または exe を指定してください。"
+            )
+
+        if parsed.sourcepdf:
+            pdf_files = [
+                Path(item).expanduser().resolve()
+                for item in parsed.sourcepdf
+            ]
+        else:
+            source_dir = Path(parsed.sourcedir).expanduser().resolve()
+            if not source_dir.is_dir():
+                print(f"入力フォルダーが見つかりません: {source_dir}")
+                return 1
+            pdf_files = sorted(
+                (
+                    item.resolve()
+                    for item in source_dir.iterdir()
+                    if item.is_file() and item.suffix.lower() == ".pdf"
+                ),
+                key=lambda item: item.name.lower(),
+            )
+
+        if not pdf_files:
+            print("処理対象のPDFがありません。")
+            return 1
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        search_command = resolve_kanpo_search(search_mode)
+
+    except (OSError, ValueError, configparser.Error, FileNotFoundError) as e:
+        print(f"設定または起動ファイルの確認に失敗しました: {e}")
+        return 1
+
+    print(f"INI          : {ini_path}")
+    print(f"検索語       : {detect_word}")
+    print(f"起動モード   : {search_mode}")
+    print(f"検索結果出力 : {output_dir}")
+    print(f"対象PDF      : {len(pdf_files)} 件")
+    print("=" * 72)
+
+    overall_result = 0
+    total_start = time.perf_counter()
+
+    for index, pdf_path in enumerate(pdf_files, start=1):
+        print(f"\n[{index}/{len(pdf_files)}] {pdf_path.name}")
+
+        if not pdf_path.is_file():
+            print(f"SKIP: PDFファイルが見つかりません: {pdf_path}")
+            continue
+
+        try:
+            if detect_word.lower() != "none":
+                if not pdf_contains_word(pdf_path, detect_word):
+                    print(
+                        f"SKIP: 指定した検索語が見つかりません "
+                        f"（{detect_word}）"
+                    )
+                    continue
+
+            start_page = find_start_page(pdf_path)
+            if start_page is None:
+                print("SKIP: 2ページ目以降に「諸事項」が見つかりません。")
+                continue
+
+            print(f"「諸事項」検出ページ: {start_page}")
+            command = build_search_command(
+                search_command,
+                pdf_path,
+                ini_path,
+                output_dir,
+                start_page,
+            )
+            print("kanpo_search を起動します。")
+
+            result = subprocess.run(command, check=False)
+            if result.returncode == 0:
+                print(f"OK: {pdf_path.name}")
+            else:
+                print(
+                    f"ERROR: kanpo_search の終了コード "
+                    f"{result.returncode}: {pdf_path.name}"
+                )
+                overall_result = 1
+
+        except Exception as e:
+            print(f"ERROR: {pdf_path.name}: {type(e).__name__}: {e}")
+            overall_result = 1
+
+    elapsed = time.perf_counter() - total_start
+    print("\n" + "=" * 72)
+    print(f"事前処理完了: {len(pdf_files)} 件")
+    print(f"処理時間    : {elapsed:.2f} 秒")
+    return overall_result
+
+
+def read_settings(ini_path: Path) -> dict:
+    """INIから事前処理に必要な設定を読み込む。"""
+    config = configparser.ConfigParser()
+    config.read(ini_path, encoding="utf-8-sig")
+
+    detect_word = config.get(
+        "官報",
+        "detect_word",
+        fallback=DEFAULT_DETECT_WORD,
+    ).strip()
+    search_mode = config.get(
+        "事前処理",
+        "kanpo_search_mode",
+        fallback=DEFAULT_SEARCH_MODE,
+    ).strip().lower()
+
+    if not detect_word:
+        detect_word = "none"
+
+    return {
+        "detect_word": detect_word,
+        "kanpo_search_mode": search_mode,
+    }
+
+
+def pdf_contains_word(pdf_path: Path, keyword: str) -> bool:
+    """PDF全ページのテキストを調べ、指定語が存在するか判定する。"""
+    normalized_keyword = normalize_text(keyword)
+
+    with pdfium.PdfDocument(str(pdf_path)) as document:
+        for page_index in range(len(document)):
+            page = document[page_index]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    page_text = textpage.get_text_range()
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+
+            if normalized_keyword in normalize_text(page_text):
+                return True
+
+    return False
+
+
+def find_start_page(pdf_path: Path) -> int | None:
+    """2ページ目以降から「諸事項」が最初に現れるページ番号を返す。"""
+    keyword = normalize_text(START_KEYWORD)
+
+    with pdfium.PdfDocument(str(pdf_path)) as document:
+        for page_index in range(1, len(document)):
+            page = document[page_index]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    page_text = textpage.get_text_range()
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+
+            if keyword in normalize_text(page_text):
+                return page_index + 1
+
+    return None
+
+
+def normalize_text(value: str) -> str:
+    """空白・改行の違いを除いて文字列を比較する。"""
+    return "".join(str(value).split())
+
+
+def resolve_kanpo_search(mode: str) -> list[str]:
+    """script/exe設定に応じてkanpo_searchの起動コマンドを解決する。"""
+    script_dir = Path(__file__).resolve().parent
+
+    if mode == "script":
+        script_path = script_dir / KANPO_SEARCH_SCRIPT
+        if not script_path.is_file():
+            raise FileNotFoundError(
+                f"kanpo_search.py が見つかりません: {script_path}"
+            )
+        return [sys.executable, str(script_path)]
+
+    executable = shutil.which(KANPO_SEARCH_COMMAND)
+    if not executable:
+        raise FileNotFoundError(
+            "PATHから kanpo_search が見つかりません。"
+            "kanpo_search.exe（Windows）または kanpo_search（Linux）を"
+            "PATHに設定してください。"
+        )
+    return [executable]
+
+
+def build_search_command(
+    base_command: list[str],
+    pdf_path: Path,
+    ini_path: Path,
+    output_dir: Path,
+    start_page: int,
+) -> list[str]:
+    """kanpo_search.pyに渡すコマンドライン引数を組み立てる。"""
+    return [
+        *base_command,
+        "-f", str(pdf_path),
+        "-o", str(output_dir),
+        "-c", str(ini_path),
+        "-p", f"{start_page}-",
+    ]
+
+
+# 設定値・固定値
+DEFAULT_DETECT_WORD = "none"
+DEFAULT_SEARCH_MODE = "script"
+DEFAULT_OUTPUT_DIR = "検索結果"
+START_KEYWORD = "諸事項"
+KANPO_SEARCH_SCRIPT = "kanpo_search.py"
+KANPO_SEARCH_COMMAND = "kanpo_search"
+
+
+if __name__ == "__main__":
+    sys.exit(main())

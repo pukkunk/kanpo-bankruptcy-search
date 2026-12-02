@@ -25,8 +25,9 @@
 - 公告見出しのあいまい検索を設定可能
 - OCR処理前の画像のエッジ強調レベルとパラメータを設定可能
 - NDL OCR-Liteの実行デバイス（CPU / CUDA）を指定可能
-- 官報PDFの一括ダウンロード（[使い方はこちら](kanpo_download.md)）
+- 官報PDFの一括ダウンロード（[使い方はこちら](docs/kanpo_download.md)）
 - 横書き・縦書きページに対応（縦書きは4段組）
+- 官報PDFの事前処理（[使い方はこちら](docs/pre_kanpo_search.md)）
 
 ## 動作環境
 
