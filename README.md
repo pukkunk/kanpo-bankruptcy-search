@@ -319,6 +319,19 @@ det_iou_threshold = 0.2
 ; あいまい検索の一致率（0～100）。値を下げるほど一致しやすくなる
 あいまい検索一致率=90
 
+; 縦書きページのスキップ: enable=スキップ、disable=処理する
+skip_vertical=enable
+
+; 事前判定で使用する検索語
+; none の場合は検索語による事前判定を行わない
+detect_word=none
+
+[事前処理]
+; kanpo_search.py の起動方法
+; script=Pythonスクリプトとして起動
+; exe=実行ファイルとして起動
+kanpo_search_mode=script
+
 [OCR]
 ; OCRエンジン：tesseract または ndlocr-lite
 ocr=ndlocr-lite
@@ -361,6 +374,12 @@ det_iou_threshold=0.2
 文字コード=utf-8
 ```
 
+### [事前処理] セクション
+
+| 設定項目 | 説明 |
+|---|---|
+| kanpo_search_mode | `kanpo_search.py` の起動方法を指定します。`script` はPythonスクリプトとして起動、`exe` は実行ファイルとして起動します。既定値は `script` です。 |
+
 ### [官報] セクション
 
 | 設定項目 | 説明 |
@@ -396,6 +415,22 @@ det_iou_threshold=0.2
 | 設定項目 | 説明 |
 |---|---|
 | 文字コード | 出力TXTファイルの文字コードです。既定値は `utf-8` です。 |
+
+### 事前判定（pre_kanpo_search.py）
+
+`pre_kanpo_search.py` は、官報PDFを事前判定してから `kanpo_search.py` を起動するスクリプトです。
+
+- `detect_word` に指定した検索語がPDF内に存在するか確認します。
+- `detect_word=none` の場合は、検索語による事前判定をスキップします。
+- 2ページ目以降から「諸事項」を検索し、最初に検出したページを検索開始ページに指定します。
+- `kanpo_search_mode` に従って `kanpo_search.py` または実行ファイルを起動します。
+
+各設定項目を省略した場合は、以下の初期値が使用されます。
+
+| 設定項目 | 初期値 |
+|---|---|
+| detect_word | `none` |
+| kanpo_search_mode | `script` |
 
 ## エッジ強調
 

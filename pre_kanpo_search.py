@@ -2,7 +2,6 @@
 """官報PDFの事前判定を行い、kanpo_search.pyを起動する。"""
 
 import argparse
-import configparser
 import shutil
 import subprocess
 import sys
@@ -19,6 +18,14 @@ except ImportError as e:
     )
     raise SystemExit(1)
 
+try:
+    import ini_cfg_parser as ini
+except ImportError as e:
+    msg = "The 'ini_cfg_parser' module is required but not installed.\n"
+    msg += "You can install it with: python -m pip install ini_cfg_parser\n"
+    msg += f"Details: {e}"
+    print(msg)
+    raise SystemExit(1)
 
 __version__ = "0.1.0"
 
@@ -100,7 +107,7 @@ def main(args=None) -> int:
         output_dir.mkdir(parents=True, exist_ok=True)
         search_command = resolve_kanpo_search(search_mode)
 
-    except (OSError, ValueError, configparser.Error, FileNotFoundError) as e:
+    except (OSError, ValueError, FileNotFoundError) as e:
         print(f"設定または起動ファイルの確認に失敗しました: {e}")
         return 1
 
@@ -168,28 +175,19 @@ def main(args=None) -> int:
 
 def read_settings(ini_path: Path) -> dict:
     """INIから事前処理に必要な設定を読み込む。"""
-    config = configparser.ConfigParser()
-    config.read(ini_path, encoding="utf-8-sig")
+    ini_parser = ini.IniParser(
+        str(ini_path),
+        get_ini_dict_val(),
+        "utf8",
+    )
 
-    detect_word = config.get(
-        "官報",
-        "detect_word",
-        fallback=DEFAULT_DETECT_WORD,
-    ).strip()
-    search_mode = config.get(
-        "事前処理",
-        "kanpo_search_mode",
-        fallback=DEFAULT_SEARCH_MODE,
-    ).strip().lower()
-
-    if not detect_word:
-        detect_word = "none"
+    detect_word = ini_parser.get("官報", "detect_word").strip()
+    search_mode = ini_parser.get("事前処理", "kanpo_search_mode").strip().lower()
 
     return {
         "detect_word": detect_word,
         "kanpo_search_mode": search_mode,
     }
-
 
 def pdf_contains_word(pdf_path: Path, keyword: str) -> bool:
     """PDF全ページのテキストを調べ、指定語が存在するか判定する。"""
@@ -279,9 +277,18 @@ def build_search_command(
     ]
 
 
+def get_ini_dict_val() -> ini.IniDict:
+    """INI設定の初期値を定義する。"""
+    return {
+        "官報": {
+            "detect_word": {"type": str, "inf": "none"},  # 検索語
+        },
+        "事前処理": {
+            "kanpo_search_mode": {"type": str, "inf": "script"},  # 起動モード
+        },
+    }
+
 # 設定値・固定値
-DEFAULT_DETECT_WORD = "none"
-DEFAULT_SEARCH_MODE = "script"
 DEFAULT_OUTPUT_DIR = "検索結果"
 START_KEYWORD = "諸事項"
 KANPO_SEARCH_SCRIPT = "kanpo_search.py"
