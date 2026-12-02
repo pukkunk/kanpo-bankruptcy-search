@@ -47,7 +47,7 @@ except ImportError as e:
 OK_VAL = 0
 NG_VAL = 1
 
-__version_short__ = f"0.0.9, python={platform.python_version()} {platform.architecture()[0]}"
+__version_short__ = f"0.0.10, python={platform.python_version()} {platform.architecture()[0]}"
 __version__ = f"{__version_short__}\n"
 __copyright__ = "pukkunk"
 __author__ = "pukkunk"
@@ -204,6 +204,7 @@ def get_ini_dict_val() -> ini.IniDict:
             "公告": {"type": List[str], "inf": ["破産手続開始","破産手続開始及び免責許可申立てに関する意見申述期間","破産手続開始及び破産手続廃止","破産手続開始・破産手続廃止及び免責許可申立てに関する意見申述期間","その他（破産手続開始関係）","破産手続開始の取消決定確定"]},
             "あいまい検索": {"type": int, "inf": 1},
             "あいまい検索一致率": {"type": int, "inf": 90},
+            "skip_vertical": {"type": str, "inf": "enable"},  #縦書きページのスキップ設定
         },
         "OCR": {
             "ocr": {"type": str, "inf": "ndlocr-lite"},
@@ -248,6 +249,9 @@ def create_default_ini(ini_path: Path) -> None:
         "; OCRで抽出対象にする公告名",
         "; 複数指定する場合はカンマ区切り",
         "公告=破産手続開始,破産手続開始及び免責許可申立てに関する意見申述期間,破産手続開始及び破産手続廃止,破産手続開始・破産手続廃止及び免責許可申立てに関する意見申述期間,その他（破産手続開始関係）,破産手続開始の取消決定確定,破産宣告及び破産廃止,破産宣告・破産廃止及び免責申立てに関する破産者審尋期日,破産廃止,破産手続廃止,破産宣告並びに同時廃止,破産手続廃止及び免責許可決定,破産廃止の申立て,破産手続廃止の申立て,破産手続廃止の取消決定確定,その他（破産手続廃止関係）,免責決定確定・破産廃止,破産終結,破産手続終結,破産手続終結及び免責許可決定,その他（破産手続終結関係）,免責決定確定・破産終結,債権者集会招集及び免責申立てに関する破産者審尋期日,免責申立てに関する破産者審尋期日",
+        "",
+        "; 縦書きページのスキップ: enable=スキップ、disable=処理する",
+        "skip_vertical=enable",
         "",
         "[OCR]",
         "; OCRエンジン: tesseract または ndlocr-lite",
@@ -811,12 +815,87 @@ def detect_body_horizontal_bounds(image, columns):
     return left, right
 
 
+def detect_body_vertical_bounds(image, columns):
+    """ページ左右に連続する横罫線を検出し、本文領域の上下端を返す。"""
+    gray = image.convert("L")
+    width, height = gray.size
+
+    #修正: 各y行で左右方向に連続する黒画素の最長区間を調べる。
+    threshold = 100
+    min_run = int(width * 0.75)
+    pixels = gray.load()
+    candidate_y = []
+
+    for y in range(height):
+        longest_run = 0
+        current_run = 0
+
+        for x in range(width):
+            if pixels[x, y] < threshold:
+                current_run += 1
+                if current_run > longest_run:
+                    longest_run = current_run
+            else:
+                current_run = 0
+
+        if longest_run >= min_run:
+            candidate_y.append(y)
+
+    #修正: 太い横罫線で隣接行が複数候補になる場合はまとめる。
+    groups = []
+    for y in candidate_y:
+        if not groups or y > groups[-1][-1] + 2:
+            groups.append([y])
+        else:
+            groups[-1].append(y)
+
+    line_positions = [
+        round(sum(group) / len(group))
+        for group in groups
+    ]
+
+    #修正: 本文領域の上下端を判定する。
+    detection_error = (
+        len(line_positions) < 2
+        or line_positions[-1] - line_positions[0] < height * 0.4
+    )
+
+    if detection_error:
+        raise ValueError(
+            f"横罫線の検出に失敗しました。"
+            f"検出候補={line_positions}, "
+            f"画像サイズ={width}x{height}"
+        )
+
+    top = line_positions[0]
+    bottom = line_positions[-1]
+
+    print(
+        f"  本文境界検出: 上={top}, 下={bottom}, "
+        f"左右連続横罫線候補={line_positions}, "
+        f"最小連続長={min_run}px, 段数={columns}"
+    )
+
+    return top, bottom
+
 def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     """PDFをOCRし、次の段・次のページに続く公告を結合して抽出する。"""
     ini_parser = read_ini(ini_path)
 
     court_patterns = split_patterns(ini_parser.get("官報", "裁判所"))
+    #noneの場合は裁判所による絞り込みを無効にする。
+    court_filter_enabled = (
+        len(court_patterns) != 1
+        or court_patterns[0].lower() != "none"
+    )
     announcement_patterns = split_patterns(ini_parser.get("官報", "公告"))
+    #縦書きページのスキップ設定を取得する。
+    skip_vertical_value = ini_parser.get("官報", "skip_vertical").strip().lower()
+    if skip_vertical_value not in ("enable", "disable"):
+        raise ValueError(
+            "[官報] skip_verticalはenableまたはdisableを指定してください。"
+        )
+    skip_vertical = skip_vertical_value == "enable"
     columns = ini_parser.get("官報", "段組数")
     ocr_executable = ini_parser.get("OCR", "実行ファイル")
     language = ini_parser.get("OCR", "言語")
@@ -902,6 +981,7 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     pending_ocr = []  # NDL OCR-Liteの一括処理用に画像とページ・段情報を保持する。
     skipped_portrait_pages = 0
     processed_landscape_pages = 0
+    processed_portrait_pages = 0
     # 解像度ごとの共通作業フォルダー
     ocr_work_dir = pdf_path.parent / f".tmp{dpi}dpi"
     image_base_dir = ocr_work_dir / "img"
@@ -930,15 +1010,23 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
                 if rotation in (1, 3):
                     page_width, page_height = page_height, page_width
 
-                if page_width <= page_height:
+                #INI設定がenableの場合、縦書きページをスキップする。
+                if page_width <= page_height and skip_vertical:
                     skipped_portrait_pages += 1
+
                     print(
                         f"ページ {page_no}: 縦向き "
                         f"({page_width:.1f} x {page_height:.1f}) のため除外 "
                     )
                     continue
 
-                processed_landscape_pages += 1
+                #ページの向きを判定する
+                is_vertical = page_width <= page_height
+                # 縦向きページも処理対象にする
+                if is_vertical:
+                    processed_portrait_pages += 1
+                else:
+                    processed_landscape_pages += 1
 
                 # PDFiumでページ全体を指定DPIで描画する。
                 # PDFに設定されたページ回転はrender()側で反映される。
@@ -957,19 +1045,42 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
                     dir=image_base_dir,
                 ))
 
-            # 固定割合で余白を除外せず、画像内の長い縦罫線から本文左右端を検出する。
-            # 右側の余白境界と、左側の日付・官報名・号数欄との境界を線の位置で判定する。
-            content_left, content_right = detect_body_horizontal_bounds(full_image, columns)
-            content_width = content_right - content_left
-            if content_width <= 0:
-                raise ValueError(f"ページ {page_no}: 本文領域の幅が不正です。")
+            if is_vertical:
+                #縦書きは上下の横罫線から本文領域を検出する。
+                content_top, content_bottom = detect_body_vertical_bounds(full_image, columns)
+                content_height = content_bottom - content_top
+                if content_height <= 0:
+                    raise ValueError(
+                        f"ページ {page_no}: 本文領域の高さが不正です。"
+                    )
+            else:
+                # 固定割合で余白を除外せず、画像内の長い縦罫線から本文左右端を検出する。
+                # 右側の余白境界と、左側の日付・官報名・号数欄との境界を線の位置で判定する。
+                content_left, content_right = detect_body_horizontal_bounds(full_image, columns)
+                content_width = content_right - content_left
+                if content_width <= 0:
+                    raise ValueError(f"ページ {page_no}: 本文領域の幅が不正です。")
 
             for column_no in range(columns):
-                # 左の欄・右余白を除外した本文領域を段数で分割する。
-                # 端数は各境界を個別に丸め、隙間や重複を避ける。
-                left = content_left + round(column_no * content_width / columns)
-                right = content_left + round((column_no + 1) * content_width / columns)
-                column_image = full_image.crop((left, 0, right, pixel_height))
+                if is_vertical:
+                    # 縦書きは本文領域を上から下へ分割する。
+                    top = content_top + round(
+                        column_no * content_height / columns
+                    )
+                    bottom = content_top + round(
+                        (column_no + 1) * content_height / columns
+                    )
+
+                    column_image = full_image.crop(
+                        (0, top, pixel_width, bottom)
+                    )
+                else:
+                    # 左の欄・右余白を除外した本文領域を段数で分割する。
+                    # 端数は各境界を個別に丸め、隙間や重複を避ける。
+                    left = content_left + round(column_no * content_width / columns)
+                    right = content_left + round((column_no + 1) * content_width / columns)
+                    column_image = full_image.crop((left, 0, right, pixel_height))
+
                 # OCR用画像の前処理（グレースケール・コントラスト調整・エッジ強調・エッジsetting）
                 column_image = preprocess_image(column_image, edge_level, edge_settings)
 
@@ -1125,9 +1236,13 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
         if not announcement_matches_target(announcement, announcement_patterns, fuzzy_enabled == 1, fuzzy_threshold):
             continue
 
-        matched, court = court_matches(body, court_patterns)
-        if not matched:
-            continue
+        #裁判所による絞り込みを無効にした場合に備えて初期化する。
+        court = ""
+        #noneの場合は裁判所の一致判定を行わない。
+        if court_filter_enabled:
+            matched, court = court_matches(body, court_patterns)
+            if not matched:
+                continue
 
         # 氏名は公告全体を対象に検索する。
         if name and name not in body:
