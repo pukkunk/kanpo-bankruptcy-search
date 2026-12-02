@@ -16,10 +16,14 @@ dependencies = [
 
 [project.scripts]
 kanpo_search = "kanpo_search:main"
+pre_kanpo_search = "pre_kanpo_search:main"
 
 [build-system]
 requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["kanpo_search"]
+py-modules = [
+    "kanpo_search",
+    "pre_kanpo_search",
+]
