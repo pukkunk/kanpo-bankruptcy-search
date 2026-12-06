@@ -41,7 +41,7 @@ def main(args=None) -> int:
         help="設定INIファイル（既定値: kanpo_search.ini）",
     )
     parser.add_argument(
-        "--order",
+        "--sort",
         choices=["new", "old"],
         default="new",
         help="PDFの処理順（new: 新しい順、old: 古い順、既定値: new）",
@@ -104,7 +104,7 @@ def main(args=None) -> int:
                     if item.is_file() and item.suffix.lower() == ".pdf"
                 ),
                 key=lambda item: item.name.lower(),
-                reverse=(parsed.order == "new"),  #処理順を指定
+                reverse=(parsed.sort == "new"),  #処理順を指定
             )
 
         if not pdf_files:

@@ -59,22 +59,22 @@ PDFファイル名の先頭8桁の日付（`YYYYMMDD`）を基準に、処理順
 | 指定 | 処理順 |
 |---|---|
 | 省略時 | 新しい日付順（既定値） |
-| `--order new` | 新しい日付順 |
-| `--order old` | 古い日付順 |
+| `--sort new` | 新しい日付順 |
+| `--sort old` | 古い日付順 |
 
 新しい日付順で処理する場合：
 
 ```cmd
-uv run pre_kanpo_search.py -s "官報PDF" --order new
+uv run pre_kanpo_search.py -s "官報PDF" --sort new
 ```
 
 古い日付順で処理する場合：
 
 ```cmd
-uv run pre_kanpo_search.py -s "官報PDF" --order old
+uv run pre_kanpo_search.py -s "官報PDF" --sort old
 ```
 
-`--order` を省略した場合は、新しい日付順で処理します。
+`--sort` を省略した場合は、新しい日付順で処理します。
 
 同じ日付のPDFが複数ある場合は、ファイル名の残りの部分も含めて降順または昇順で並べ替えます。
 
@@ -86,7 +86,7 @@ uv run pre_kanpo_search.py -s "官報PDF" --order old
 | `-s` / `--sourcedir` | 入力PDFが格納されているフォルダーを指定します。 |
 | `-f` / `--sourcepdf` | 入力PDFファイルを指定します。複数指定可能です。 |
 | `-o` / `--output` | 検索結果の出力フォルダーを指定します。省略時は `検索結果` を使用します。 |
-| `--order` | PDFの処理順を指定します。`new`（新しい順）または `old`（古い順）。省略時は `new` です。 |
+| `--sort` | PDFの処理順を指定します。`new`（新しい順）または `old`（古い順）。省略時は `new` です。 |
 | `-v` / `--version` | スクリプトのバージョンを表示します。 |
 | `-h` / `--help` | ヘルプを表示します。 |
 
