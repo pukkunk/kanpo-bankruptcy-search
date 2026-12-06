@@ -27,7 +27,7 @@ except ImportError as e:
     print(msg)
     raise SystemExit(1)
 
-__version__ = "0.1.0"
+__version__ = "0.0.2"
 
 
 def main(args=None) -> int:
@@ -40,8 +40,14 @@ def main(args=None) -> int:
         default="kanpo_search.ini",
         help="設定INIファイル（既定値: kanpo_search.ini）",
     )
+    parser.add_argument(
+        "--order",
+        choices=["new", "old"],
+        default="new",
+        help="PDFの処理順（new: 新しい順、old: 古い順、既定値: new）",
+    )
 
-    # 入力PDF指定と入力フォルダー指定は排他的にする。  #修正
+    # 入力PDF指定と入力フォルダー指定は排他的にする。
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument(
         "-f", "--sourcepdf",
@@ -98,6 +104,7 @@ def main(args=None) -> int:
                     if item.is_file() and item.suffix.lower() == ".pdf"
                 ),
                 key=lambda item: item.name.lower(),
+                reverse=(parsed.order == "new"),  #処理順を指定
             )
 
         if not pdf_files:
