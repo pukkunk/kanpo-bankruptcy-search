@@ -8,3 +8,10 @@ wheels/
 
 # Virtual environments
 .venv
+
+# pytest / test data
+.pytest_cache/
+.coverage
+htmlcov/
+testdata/pdf/
+!testdata/pdf/.gitkeep

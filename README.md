@@ -67,6 +67,43 @@ kanpo-bankruptcy-search/
 
 `kanpo_search.ini` は検索条件やOCRの設定ファイルです。スクリプト実行時にINIファイルが存在しない場合は、既定の設定で作成されます。`-c` オプションで指定したINIファイルが存在しない場合はエラーになります。
 
+## pytestによる動作確認
+
+開発用依存関係としてpytestを追加しています。プロジェクトのルートで実行してください。
+
+### 1. テスト環境の準備
+
+```cmd
+uv sync --dev
+```
+
+### 2. 通常テスト
+
+実PDFのダウンロードやOCRを行わない、CLI・INI・SKIP判定などのテストです。
+
+```cmd
+uv run pytest -v
+```
+
+### 3. 実PDFを使った統合テスト
+
+指定した官報PDF 4件を `testdata\pdf` に取得し、PDFの読み込み、事前判定、OCR処理を確認します。ダウンロード済みの正常なPDFは再利用します。
+
+```cmd
+uv run pytest -v -m integration
+```
+
+統合テストでは `ndlocr-lite` と `tesseract` を個別に確認します。Tesseractまたは日本語言語データ `jpn` が見つからない場合は、TesseractのテストだけをSKIPします。`ndlocr-lite` がPATHにない場合も、そのエンジンのテストだけをSKIPします。
+
+### 4. テストデータ
+
+- `testdata\ini\kanpo_search_edu.ini`：教育職員免許状公告のテスト用設定
+- `testdata\ini\kanpo_search_edu_tesseract.ini`：Tesseract用設定
+- `testdata\pdf`：テスト用官報PDFの保存先（Git管理対象外）
+- `tests`：pytestテストコード
+
+既存の `kanpo_search.ini` とルートの `kanpo_search_edu.ini` はテストによって書き換えません。テスト中に作成するOCR出力・検索結果・CSVログは一時フォルダーに保存します。
+
 ## インストール
 
 以下の手順でプログラムを準備し、インストールしてください。

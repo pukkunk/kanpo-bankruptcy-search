@@ -27,3 +27,16 @@ py-modules = [
     "kanpo_search",
     "pre_kanpo_search",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "integration: 実PDFとOCRエンジンを使用する時間のかかる統合テスト",
+    "network: 官報PDFをインターネットから取得するテスト",
+]
