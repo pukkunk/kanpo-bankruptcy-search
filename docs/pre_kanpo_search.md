@@ -82,7 +82,7 @@ uv run pre_kanpo_search.py -s "官報PDF" --sort old
 
 | オプション | 説明 |
 |---|---|
-| `-i` / `--ini` | 使用するINIファイルを指定します。省略時は `kanpo_search.ini` を使用します。 |
+| `-c` / `--config` | 使用するINIファイルを指定します。省略時は `kanpo_search.ini` を使用します。 |
 | `-s` / `--sourcedir` | 入力PDFが格納されているフォルダーを指定します。 |
 | `-f` / `--sourcepdf` | 入力PDFファイルを指定します。複数指定可能です。 |
 | `-o` / `--output` | 検索結果の出力フォルダーを指定します。省略時は `検索結果` を使用します。 |

@@ -27,7 +27,7 @@ except ImportError as e:
     print(msg)
     raise SystemExit(1)
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"
 
 
 def main(args=None) -> int:
@@ -36,7 +36,7 @@ def main(args=None) -> int:
         description="官報PDFを事前判定し、該当ページ以降をkanpo_search.pyで検索します。"
     )
     parser.add_argument(
-        "-i", "--ini",
+        "-c", "--config", 
         default="kanpo_search.ini",
         help="設定INIファイル（既定値: kanpo_search.ini）",
     )
@@ -70,7 +70,7 @@ def main(args=None) -> int:
     )
 
     parsed = parser.parse_args(args)
-    ini_path = Path(parsed.ini).expanduser().resolve()
+    ini_path = Path(parsed.config).expanduser().resolve()
     output_dir = Path(parsed.output).expanduser().resolve()
 
     if not ini_path.is_file():
