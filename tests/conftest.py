@@ -16,8 +16,8 @@ INI_DIR = ROOT / "testdata" / "ini"
 PDF_NAMES = (
     "20261201g00260full00010160.pdf",
     "20261201h01839full00010032.pdf",
-    "20261202g00261full00010088.pdf",
-    "20261202h01840full00010032.pdf",
+    "20261207g00264full00010152.pdf",
+    "20261207h01843full00010032.pdf",
 )
 OWNER = "kanpo-downloader"
 HEADERS = {"User-Agent": "kanpo-bankruptcy-search-pytest/1.0"}

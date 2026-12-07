@@ -1,6 +1,7 @@
 from pathlib import Path
 import subprocess
 import sys
+import pytest
 
 import kanpo_search as search
 
@@ -46,3 +47,21 @@ def test_edu_ini_does_not_change_original():
     original = ROOT / "kanpo_search_edu.ini"
     copied = ROOT / "testdata" / "ini" / "kanpo_search_edu.ini"
     assert original.read_bytes() == copied.read_bytes()
+
+@pytest.mark.integration
+@pytest.mark.network
+def test_real_pdf_edu_search(sample_pdfs, test_ini, tmp_path):
+    pdf = next(
+        path for path in sample_pdfs
+        if path.name == "20261207g00264full00010152.pdf"
+    )
+
+    status, detail = search.process_pdf(
+        pdf,
+        test_ini,
+        None,
+        "137",
+        tmp_path,
+    )
+
+    assert status != "ERROR", detail
