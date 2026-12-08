@@ -65,3 +65,152 @@ def test_real_pdf_edu_search(sample_pdfs, test_ini, tmp_path):
     )
 
     assert status != "ERROR", detail
+
+
+#INI設定を変更した一時ファイルを作成する
+def create_test_ini(test_ini, tmp_path, section, settings):
+    ini_path = tmp_path / test_ini.name
+    ini_path.write_text(test_ini.read_text(encoding="utf-8"), encoding="utf-8")
+
+    parser = search.read_ini(ini_path)
+
+    for key, value in settings.items():
+        parser.set(section, key, value)
+
+    parser.save()
+
+    return ini_path
+
+
+#エッジ強調レベル0の実PDFテスト
+@pytest.mark.integration
+@pytest.mark.network
+def test_real_pdf_edu_search_edge0(sample_pdfs, test_ini, tmp_path):
+    pdf = next(
+        path for path in sample_pdfs
+        if path.name == "20261207g00264full00010152.pdf"
+    )
+
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "OCR",
+        {
+            "エッジ強調": 0,
+            "edge1": "1.0,100,0",
+            "edge2": "2.0,250,0",
+            "edge3": "3.0,500,0",
+            "中間データ出力": 1,
+        },
+    )
+
+    status, detail = search.process_pdf(
+        pdf,
+        ini_path,
+        None,
+        "137",
+        tmp_path,
+    )
+
+    assert status != "ERROR", detail
+
+
+#エッジ強調レベル1の実PDFテスト
+@pytest.mark.integration
+@pytest.mark.network
+def test_real_pdf_edu_search_edge1(sample_pdfs, test_ini, tmp_path):
+    pdf = next(
+        path for path in sample_pdfs
+        if path.name == "20261207g00264full00010152.pdf"
+    )
+
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "OCR",
+        {
+            "エッジ強調": 1,
+            "edge1": "1.0,100,0",
+            "edge2": "2.0,250,0",
+            "edge3": "3.0,500,0",
+            "中間データ出力": 1,
+        },
+    )
+
+    status, detail = search.process_pdf(
+        pdf,
+        ini_path,
+        None,
+        "137",
+        tmp_path,
+    )
+
+    assert status != "ERROR", detail
+
+
+#エッジ強調レベル2の実PDFテスト
+@pytest.mark.integration
+@pytest.mark.network
+def test_real_pdf_edu_search_edge2(sample_pdfs, test_ini, tmp_path):
+    pdf = next(
+        path for path in sample_pdfs
+        if path.name == "20261207g00264full00010152.pdf"
+    )
+
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "OCR",
+        {
+            "エッジ強調": 2,
+            "edge1": "1.0,100,0",
+            "edge2": "2.0,250,0",
+            "edge3": "3.0,500,0",
+            "中間データ出力": 1,
+        },
+    )
+
+    status, detail = search.process_pdf(
+        pdf,
+        ini_path,
+        None,
+        "137",
+        tmp_path,
+    )
+
+    assert status != "ERROR", detail
+
+
+#skip_vertical=disableで縦書きページを処理する実PDFテスト
+@pytest.mark.integration
+@pytest.mark.network
+def test_real_pdf_vertical_pages(sample_pdfs, test_ini, tmp_path):
+    pdf = ROOT / "testdata" / "pdf" / "20261201h01839full00010032.pdf"
+    assert pdf.exists(), f"テスト対象PDFが見つかりません: {pdf}"
+
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "官報",
+        {
+            "skip_vertical": "disable",
+        },
+    )
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "OCR",
+        {
+            "中間データ出力": 0,
+        },
+    )
+
+    status, detail = search.process_pdf(
+        pdf,
+        ini_path,
+        None,
+        "8-22",
+        tmp_path,
+    )
+
+    assert status != "ERROR", detail
