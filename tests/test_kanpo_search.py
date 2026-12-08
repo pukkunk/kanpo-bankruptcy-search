@@ -181,6 +181,39 @@ def test_real_pdf_edu_search_edge2(sample_pdfs, test_ini, tmp_path):
     assert status != "ERROR", detail
 
 
+@pytest.mark.integration
+@pytest.mark.network
+def test_real_pdf_edu_search_resolution400(sample_pdfs, test_ini, tmp_path):
+    pdf = next(
+        path for path in sample_pdfs
+        if path.name == "20261207g00264full00010152.pdf"
+    )
+
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "OCR",
+        {
+            "解像度": 400,
+            "エッジ強調": 0,
+            "edge1": "1.0,100,0",
+            "edge2": "2.0,200,0",
+            "edge3": "3.0,400,0",
+            "中間データ出力": 1,
+        },
+    )
+
+    status, detail = search.process_pdf(
+        pdf,
+        ini_path,
+        None,
+        "137",
+        tmp_path,
+    )
+
+    assert status != "ERROR", detail
+
+
 #skip_vertical=disableで縦書きページを処理する実PDFテスト
 @pytest.mark.integration
 @pytest.mark.network
@@ -214,3 +247,4 @@ def test_real_pdf_vertical_pages(sample_pdfs, test_ini, tmp_path):
     )
 
     assert status != "ERROR", detail
+
