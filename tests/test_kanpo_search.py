@@ -43,10 +43,20 @@ def test_edu_ini_values(test_ini):
     assert "教育職員免許状失効の取消公告" in parser.get("官報", "公告")
 
 
-def test_edu_ini_does_not_change_original():
+def test_edu_ini_does_not_change_original(test_ini, tmp_path):
     original = ROOT / "kanpo_search_edu.ini"
-    copied = ROOT / "testdata" / "ini" / "kanpo_search_edu.ini"
-    assert original.read_bytes() == copied.read_bytes()
+    before = original.read_bytes()
+
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "OCR",
+        {"エッジ強調": 0},
+    )
+
+    value = search.read_ini(ini_path).get("OCR", "エッジ強調")
+    assert int(value) == 0
+    assert original.read_bytes() == before
 
 @pytest.mark.integration
 @pytest.mark.network
