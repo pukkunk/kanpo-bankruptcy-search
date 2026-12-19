@@ -27,7 +27,7 @@ except ImportError as e:
     print(msg)
     raise SystemExit(1)
 
-__version__ = "0.0.3"
+__version__ = "0.0.4"
 
 
 def main(args=None) -> int:
@@ -81,6 +81,7 @@ def main(args=None) -> int:
         settings = read_settings(ini_path)
         detect_word = settings["detect_word"]
         search_mode = settings["kanpo_search_mode"]
+        dpi = settings["dpi"]
 
         if search_mode not in ("script", "exe"):
             raise ValueError(
@@ -133,6 +134,10 @@ def main(args=None) -> int:
 
         if not pdf_path.is_file():
             print(f"SKIP: PDFファイルが見つかりません: {pdf_path}")
+            continue
+
+        if is_processed(pdf_path, output_dir, dpi):
+            print(f"SKIP: 処理済みファイルが存在します（{dpi}dpi）")
             continue
 
         try:
@@ -190,11 +195,20 @@ def read_settings(ini_path: Path) -> dict:
 
     detect_word = ini_parser.get("官報", "detect_word").strip()
     search_mode = ini_parser.get("事前処理", "kanpo_search_mode").strip().lower()
+    dpi = ini_parser.get("OCR", "解像度")
 
     return {
         "detect_word": detect_word,
         "kanpo_search_mode": search_mode,
+        "dpi": dpi,
     }
+
+def is_processed(pdf_path: Path, output_dir: Path, dpi: int) -> bool:
+    """検索結果またはOCR結果が存在する場合は処理済みと判定する。"""
+    output_path = output_dir / f"{pdf_path.stem}_{dpi}dpi.txt"
+    ocr_output_path = output_dir / f"{pdf_path.stem}_{dpi}dpi_ocr.txt"
+
+    return output_path.is_file() or ocr_output_path.is_file()
 
 def pdf_contains_word(pdf_path: Path, keyword: str) -> bool:
     """PDF全ページのテキストを調べ、指定語が存在するか判定する。"""
@@ -292,6 +306,9 @@ def get_ini_dict_val() -> ini.IniDict:
         },
         "事前処理": {
             "kanpo_search_mode": {"type": str, "inf": "script"},  # 起動モード
+        },
+        "OCR": {
+            "解像度": {"type": int, "inf": 300},
         },
     }
 
