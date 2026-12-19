@@ -38,6 +38,86 @@ def test_read_edu_preprocessing_settings(test_ini):
     assert settings["kanpo_search_mode"] == "script"
 
 
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "_300dpi.txt",
+        "_300dpi_ocr.txt",
+    ],
+)
+def test_is_processed(tmp_path, suffix):
+    """検索結果TXTまたはOCR TXTが存在すれば処理済みと判定する。"""
+    pdf_path = tmp_path / "sample.pdf"
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    (output_dir / f"{pdf_path.stem}{suffix}").touch()
+
+    assert pre.is_processed(pdf_path, output_dir, 300)
+
+
+def test_is_processed_false(tmp_path):
+    """検索結果TXTもOCR TXTも存在しなければ未処理と判定する。"""
+    pdf_path = tmp_path / "sample.pdf"
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    assert not pre.is_processed(pdf_path, output_dir, 300)
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "_300dpi.txt",
+        "_300dpi_ocr.txt",
+    ],
+)
+def test_pre_skip_processed(tmp_path, monkeypatch, capsys, suffix):
+    """処理済みPDFは後続処理を実行せずSKIPする。"""
+    pdf_path = tmp_path / "sample.pdf"
+    pdf_path.touch()
+
+    config_path = tmp_path / "test.ini"
+    config_path.touch()
+
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    (output_dir / f"{pdf_path.stem}{suffix}").touch()
+
+    monkeypatch.setattr(
+        pre,
+        "read_settings",
+        lambda path: {
+            "detect_word": "none",
+            "kanpo_search_mode": "script",
+            "dpi": 300,
+        },
+    )
+    monkeypatch.setattr(
+        pre,
+        "resolve_kanpo_search",
+        lambda mode: ["kanpo_search"],
+    )
+
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("処理済みPDFに対して後続処理が実行されました。")
+
+    monkeypatch.setattr(pre, "find_start_page", unexpected_call)
+    monkeypatch.setattr(pre, "pdf_contains_word", unexpected_call)
+    monkeypatch.setattr(pre.subprocess, "run", unexpected_call)
+
+    result = pre.main([
+        "-f", str(pdf_path),
+        "-c", str(config_path),
+        "-o", str(output_dir),
+    ])
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert "SKIP: 処理済みファイルが存在します（300dpi）" in captured.out
+
+
 @pytest.mark.integration
 def test_pre_script_runs_search_pipeline(sample_pdfs, test_ini, ndlocr_available, tmp_path):
     if not ndlocr_available:

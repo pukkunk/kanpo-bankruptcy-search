@@ -195,7 +195,7 @@ def read_settings(ini_path: Path) -> dict:
 
     detect_word = ini_parser.get("官報", "detect_word").strip()
     search_mode = ini_parser.get("事前処理", "kanpo_search_mode").strip().lower()
-    dpi = ini_parser.get("OCR", "解像度")
+    dpi = int(ini_parser.get("OCR", "解像度"))
 
     return {
         "detect_word": detect_word,
@@ -204,7 +204,7 @@ def read_settings(ini_path: Path) -> dict:
     }
 
 def is_processed(pdf_path: Path, output_dir: Path, dpi: int) -> bool:
-    """検索結果またはOCR結果が存在する場合は処理済みと判定する。"""
+    """検索結果またはOCR結果が存在する場合は処理済みと判定する。"""  #修正
     output_path = output_dir / f"{pdf_path.stem}_{dpi}dpi.txt"
     ocr_output_path = output_dir / f"{pdf_path.stem}_{dpi}dpi_ocr.txt"
 
