@@ -258,3 +258,54 @@ def test_real_pdf_vertical_pages(sample_pdfs, test_ini, tmp_path):
 
     assert status != "ERROR", detail
 
+#ワイルドカード検索のテスト
+@pytest.mark.parametrize(
+    "text, patterns, expected",
+    [
+        ("大阪地方裁判所", ["*地方裁判所*"], True),
+        ("  大阪地方裁判所  ", ["*地方裁判所*"], True),
+        ("大阪家庭裁判所", ["*地方裁判所*"], False),
+        ("大阪地方裁判所", ["東京地方裁判所"], False),
+        ("大阪地方裁判所", [], False),
+    ],
+)
+def test_wildcard_match(text, patterns, expected):
+    assert search.wildcard_match(text, patterns) is expected
+
+
+#裁判所名抽出のテスト
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("大阪地方裁判所\n東京地方裁判所", "大阪地方裁判所"),
+        ("公告本文\n  大阪家庭裁判所  \nその他", "大阪家庭裁判所"),
+        ("公告本文\n東京高等裁判所", ""),
+        ("", ""),
+    ],
+)
+def test_extract_court(text, expected):
+    assert search.extract_court(text) == expected
+
+
+#裁判所一致判定のテスト
+@pytest.mark.parametrize(
+    "text, patterns, expected",
+    [
+        ("大阪地方裁判所\n公告本文", ["*地方裁判所*"], (True, "大阪地方裁判所")),
+        (
+            "東京地方裁判所\n大阪地方裁判所",
+            ["*大阪地方裁判所*"],
+            (True, "大阪地方裁判所"),
+        ),
+        (
+            "大阪地方\n裁判所",
+            ["*大阪地方裁判所*"],
+            (True, ""),
+        ),
+        ("東京地方裁判所", ["*大阪地方裁判所*"], (False, "")),
+        ("公告本文のみ", ["*地方裁判所*"], (False, "")),
+        ("公告本文のみ", [], (False, "")),
+    ],
+)
+def test_court_matches(text, patterns, expected):
+    assert search.court_matches(text, patterns) == expected
