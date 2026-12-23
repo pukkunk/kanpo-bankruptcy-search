@@ -982,6 +982,7 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     skipped_portrait_pages = 0
     processed_landscape_pages = 0
     processed_portrait_pages = 0
+    horizontal_page_found = False  #最初の横向きページを検出したか
     # 解像度ごとの共通作業フォルダー
     ocr_work_dir = pdf_path.parent / f".tmp{dpi}dpi"
     image_base_dir = ocr_work_dir / "img"
@@ -1010,8 +1011,15 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
                 if rotation in (1, 3):
                     page_width, page_height = page_height, page_width
 
-                #INI設定がenableの場合、縦書きページをスキップする。
-                if page_width <= page_height and skip_vertical:
+                #ページの向きを判定する
+                is_vertical = page_width <= page_height
+
+                #最初の横向きページを検出するまでは縦書きも処理する。
+                if not is_vertical:
+                    horizontal_page_found = True
+
+                #最初の横向きページ以降、縦書きをスキップする。
+                if is_vertical and skip_vertical and horizontal_page_found:
                     skipped_portrait_pages += 1
 
                     print(
@@ -1020,8 +1028,6 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
                     )
                     continue
 
-                #ページの向きを判定する
-                is_vertical = page_width <= page_height
                 # 縦向きページも処理対象にする
                 if is_vertical:
                     processed_portrait_pages += 1
