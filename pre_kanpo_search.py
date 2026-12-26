@@ -27,7 +27,7 @@ except ImportError as e:
     print(msg)
     raise SystemExit(1)
 
-__version__ = "0.0.4"
+__version__ = "0.0.5"
 
 
 def main(args=None) -> int:
@@ -204,7 +204,7 @@ def read_settings(ini_path: Path) -> dict:
     }
 
 def is_processed(pdf_path: Path, output_dir: Path, dpi: int) -> bool:
-    """検索結果またはOCR結果が存在する場合は処理済みと判定する。"""  #修正
+    """検索結果またはOCR結果が存在する場合は処理済みと判定する。"""
     output_path = output_dir / f"{pdf_path.stem}_{dpi}dpi.txt"
     ocr_output_path = output_dir / f"{pdf_path.stem}_{dpi}dpi_ocr.txt"
 
@@ -233,10 +233,26 @@ def pdf_contains_word(pdf_path: Path, keyword: str) -> bool:
 
 
 def find_start_page(pdf_path: Path) -> int | None:
-    """2ページ目以降から「諸事項」が最初に現れるページ番号を返す。"""
+    """1ページ目に「諸事項」が2回以上あれば1ページ目、それ以外は2ページ目以降を検索する。"""
     keyword = normalize_text(START_KEYWORD)
 
     with pdfium.PdfDocument(str(pdf_path)) as document:
+        # 1ページ目に「諸事項」が2回以上あれば、1ページ目から処理する。
+        if len(document) > 0:
+            page = document[0]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    first_text = textpage.get_text_range()
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+
+            if normalize_text(first_text).count(keyword) >= 2:
+                return 1
+
+        # 1ページ目の出現回数が1回以下なら、従来どおり2ページ目以降を検索する。
         for page_index in range(1, len(document)):
             page = document[page_index]
             try:
