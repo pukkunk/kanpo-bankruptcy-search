@@ -2479,6 +2479,3 @@ ANNOUNCEMENT_HEADINGS = [
 
 if __name__ == "__main__":
     sys.exit(main())
-
-
-"会社その他の公告"
