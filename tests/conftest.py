@@ -18,6 +18,7 @@ PDF_NAMES = (
     "20261201h01839full00010032.pdf",
     "20261207g00264full00010152.pdf",
     "20261207h01843full00010032.pdf",
+    "20261225g00281full00010064.pdf",
 )
 OWNER = "kanpo-downloader"
 HEADERS = {"User-Agent": "kanpo-bankruptcy-search-pytest/1.0"}

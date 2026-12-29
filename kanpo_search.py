@@ -47,7 +47,7 @@ except ImportError as e:
 OK_VAL = 0
 NG_VAL = 1
 
-__version_short__ = f"0.0.10, python={platform.python_version()} {platform.architecture()[0]}"
+__version_short__ = f"0.0.11, python={platform.python_version()} {platform.architecture()[0]}"
 __version__ = f"{__version_short__}\n"
 __copyright__ = "pukkunk"
 __author__ = "pukkunk"
@@ -2192,6 +2192,7 @@ ANNOUNCEMENT_HEADINGS = [
     '旅行業者営業保証金の配当実施に係る公告',
     'その他（地方公共団体公告・プライバシー）',
     'その他（地方公共団体公告）',
+    '会社その他の公告',
     '合併公告１',
     '合併公告２',
     '合併公告',
@@ -2478,3 +2479,6 @@ ANNOUNCEMENT_HEADINGS = [
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+"会社その他の公告"

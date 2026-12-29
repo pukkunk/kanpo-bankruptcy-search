@@ -92,6 +92,52 @@ def create_test_ini(test_ini, tmp_path, section, settings):
     return ini_path
 
 
+
+# ページ範囲指定の正常系テスト
+@pytest.mark.parametrize(
+    "page_spec, total_pages, expected",
+    [
+        (None, 10, set(range(1, 11))),
+        ("", 10, set(range(1, 11))),
+        ("5", 10, {5}),
+        ("2,5,8", 10, {2, 5, 8}),
+        ("3-6", 10, {3, 4, 5, 6}),
+        ("7-", 10, {7, 8, 9, 10}),
+        ("-4", 10, {1, 2, 3, 4}),
+        ("1-3,7,9-10", 10, {1, 2, 3, 7, 9, 10}),
+        ("2,2,3", 10, {2, 3}),
+        (" 2 - 4 , 7 ", 10, {2, 3, 4, 7}),
+        ("1,,3,", 10, {1, 3}),
+        ("10", 10, {10}),
+        ("1", 10, {1}),
+    ],
+)
+def test_parse_page_ranges_valid(page_spec, total_pages, expected):
+    assert search.parse_page_ranges(page_spec, total_pages) == expected
+
+
+# ページ範囲指定の異常系テスト
+@pytest.mark.parametrize(
+    "page_spec, total_pages",
+    [
+        ("0", 10),
+        ("11", 10),
+        ("0-3", 10),
+        ("3-11", 10),
+        ("8-3", 10),
+        ("-0", 10),
+        ("11-", 10),
+        ("abc", 10),
+        ("1-abc", 10),
+        ("abc-5", 10),
+        ("-", 10),
+    ],
+)
+def test_parse_page_ranges_invalid(page_spec, total_pages):
+    with pytest.raises(ValueError):
+        search.parse_page_ranges(page_spec, total_pages)
+
+
 #エッジ強調レベル0の実PDFテスト
 @pytest.mark.integration
 @pytest.mark.network
@@ -309,3 +355,991 @@ def test_extract_court(text, expected):
 )
 def test_court_matches(text, patterns, expected):
     assert search.court_matches(text, patterns) == expected
+
+
+# エッジ強調の正常系テスト
+def test_preprocess_image_level0():
+    image = search.Image.new("RGB", (10, 10), "white")
+
+    result = search.preprocess_image(image, level=0)
+
+    # レベル0では元画像をそのまま返す
+    assert result is image
+
+
+@pytest.mark.parametrize(
+    "level, settings",
+    [
+        (1, {1: (1.0, 100.0, 0.0)}),
+        (2, {2: (2.0, 150.0, 0.0)}),
+        (3, {3: (3.0, 200.0, 0.0)}),
+    ],
+)
+def test_preprocess_image_edge_levels(level, settings):
+    image = search.Image.new("RGB", (10, 10), "white")
+
+    result = search.preprocess_image(
+        image,
+        level=level,
+        settings=settings,
+    )
+
+    assert result.mode == "L"
+    assert result.size == (10, 10)
+
+
+# エッジ強調の異常系テスト
+@pytest.mark.parametrize("level", [-1, 4, 1.0, "1", None])
+def test_preprocess_image_invalid_level(level):
+    image = search.Image.new("RGB", (10, 10), "white")
+
+    with pytest.raises(ValueError):
+        search.preprocess_image(image, level=level)
+
+
+def test_preprocess_image_missing_settings():
+    image = search.Image.new("RGB", (10, 10), "white")
+
+    with pytest.raises(ValueError):
+        search.preprocess_image(image, level=1)
+
+
+def test_preprocess_image_missing_level_settings():
+    image = search.Image.new("RGB", (10, 10), "white")
+
+    with pytest.raises(ValueError):
+        search.preprocess_image(image, level=2, settings={1: (1.0, 100.0, 0.0)})
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        None,
+        (1.0, 100.0),
+        (1.0, 100.0, 0.0, 10.0),
+        "1.0,100,0",
+        (0.0, 100.0, 0.0),
+        (10.1, 100.0, 0.0),
+        (1.0, -1.0, 0.0),
+        (1.0, 501.0, 0.0),
+        (1.0, 100.5, 0.0),
+        (1.0, 100.0, -1.0),
+        (1.0, 100.0, 256.0),
+        (float("nan"), 100.0, 0.0),
+    ],
+)
+def test_preprocess_image_invalid_params(params):
+    image = search.Image.new("RGB", (10, 10), "white")
+
+    with pytest.raises(ValueError):
+        search.preprocess_image(
+            image,
+            level=1,
+            settings={1: params},
+        )
+
+
+
+# エッジ強調設定値の正常系テスト
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("1.0,100,0", (1.0, 100, 0)),
+        ("2.0,150,10", (2.0, 150, 10)),
+        ("0.1,0,0", (0.1, 0, 0)),
+        ("10.0,500,255", (10.0, 500, 255)),
+        (" 1.5 , 200 , 128 ", (1.5, 200, 128)),
+    ],
+)
+def test_parse_edge_params_valid(value, expected):
+    assert search.parse_edge_params(value, "edge1") == expected
+
+
+# エッジ強調設定値の異常系テスト
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "1.0,100",
+        "1.0,100,0,10",
+        "1.0,,0",
+        "abc,100,0",
+        "1.0,abc,0",
+        "1.0,100,abc",
+        "0.0,100,0",
+        "10.1,100,0",
+        "1.0,-1,0",
+        "1.0,501,0",
+        "1.0,100,-1",
+        "1.0,100,256",
+        "1.0,100.5,0",
+        "1.0,100,0.5",
+        "nan,100,0",
+        "inf,100,0",
+    ],
+)
+def test_parse_edge_params_invalid(value):
+    with pytest.raises(ValueError):
+        search.parse_edge_params(value, "edge1")
+
+
+# process_pdf() のINI設定値異常系テスト用デフォルト設定
+PROCESS_PDF_DEFAULTS = {
+    ("官報", "裁判所"): "*地方裁判所*",
+    ("官報", "公告"): "破産手続開始",
+    ("官報", "skip_vertical"): "enable",
+    ("官報", "段組数"): 4,
+    ("官報", "あいまい検索"): 1,
+    ("官報", "あいまい検索一致率"): 90,
+    ("OCR", "実行ファイル"): "",
+    ("OCR", "言語"): "jpn",
+    ("OCR", "PSM"): 6,
+    ("OCR", "解像度"): 300,
+    ("OCR", "det_conf_threshold"): 0.3,
+    ("OCR", "det_score_threshold"): 0.2,
+    ("OCR", "det_iou_threshold"): 0.2,
+    ("OCR", "エッジ強調"): 0,
+    ("OCR", "edge1"): "1.0,100,0",
+    ("OCR", "edge2"): "2.0,150,0",
+    ("OCR", "edge3"): "3.0,200,0",
+    ("OCR", "中間データ出力"): 0,
+    ("OCR", "device"): "cpu",
+    ("OCR", "ocr"): "ndlocr-lite",
+    ("出力", "文字コード"): "utf-8",
+}
+
+
+# テスト用INIクラス
+class FakeProcessIni:
+    def __init__(self, overrides=None):
+        self.values = {**PROCESS_PDF_DEFAULTS, **(overrides or {})}
+
+    def get(self, section, key):
+        return self.values[(section, key)]
+
+
+# process_pdf() の設定値異常系テスト
+@pytest.mark.parametrize(
+    "overrides, expected_message",
+    [
+        ({("官報", "skip_vertical"): "invalid"},
+         "skip_vertical"),
+        ({("OCR", "det_conf_threshold"): -0.1},
+         "det_conf_threshold"),
+        ({("OCR", "det_conf_threshold"): 1.1},
+         "det_conf_threshold"),
+        ({("OCR", "det_conf_threshold"): float("nan")},
+         "det_conf_threshold"),
+        ({("OCR", "det_score_threshold"): -0.1},
+         "det_score_threshold"),
+        ({("OCR", "det_iou_threshold"): 1.1},
+         "det_iou_threshold"),
+        ({("OCR", "edge1"): "invalid"},
+         "edge1"),
+        ({("OCR", "エッジ強調"): 4},
+         "エッジ強調"),
+        ({("OCR", "device"): "invalid"},
+         "device"),
+        ({("官報", "あいまい検索"): 2},
+         "あいまい検索"),
+        ({("官報", "あいまい検索一致率"): 101},
+         "あいまい検索一致率"),
+        ({("OCR", "ocr"): "invalid"},
+         "ocr"),
+        ({("官報", "段組数"): 0},
+         "段組数"),
+        ({("OCR", "中間データ出力"): 2},
+         "中間データ出力"),
+    ],
+)
+def test_process_pdf_invalid_settings(
+    tmp_path, monkeypatch, overrides, expected_message
+):
+    # INI読み込みをモックする
+    monkeypatch.setattr(
+        search,
+        "read_ini",
+        lambda path: FakeProcessIni(overrides),
+    )
+
+    # OCR実行ファイルの検索をモックする
+    monkeypatch.setattr(
+        search, "find_ndlocr_lite", lambda path: "fake-ndlocr-lite"
+    )
+    monkeypatch.setattr(
+        search, "find_tesseract", lambda path: "fake-tesseract"
+    )
+
+    with pytest.raises(ValueError, match=expected_message):
+        search.process_pdf(
+            tmp_path / "sample.pdf",
+            tmp_path / "dummy.ini",
+            None,
+            output_dir=tmp_path / "out",
+        )
+
+
+#ページ指定関数のテスト
+@pytest.mark.parametrize(
+    ("page_spec", "total_pages", "expected"),
+    [
+        (None, 5, {1, 2, 3, 4, 5}),
+        ("", 3, {1, 2, 3}),
+        ("1", 5, {1}),
+        ("1,3,5", 5, {1, 3, 5}),
+        ("2-4", 5, {2, 3, 4}),
+        ("3-", 5, {3, 4, 5}),
+        ("-3", 5, {1, 2, 3}),
+        ("1, 3-4, 5", 5, {1, 3, 4, 5}),
+        ("1,,3,", 5, {1, 3}),
+    ],
+)
+def test_parse_page_ranges(page_spec, total_pages, expected):
+    assert search.parse_page_ranges(
+        page_spec, total_pages
+    ) == expected
+
+
+#不正なページ指定のテスト
+@pytest.mark.parametrize(
+    "page_spec",
+    [
+        "0",
+        "6",
+        "0-2",
+        "3-2",
+        "1-6",
+        "abc",
+        "1-abc",
+        "-0",
+    ],
+)
+def test_parse_page_ranges_invalid(page_spec):
+    with pytest.raises(ValueError):
+        search.parse_page_ranges(page_spec, 5)
+
+
+#指定ページの判定テスト
+@pytest.mark.parametrize(
+    ("page_no", "page_spec", "expected"),
+    [
+        (1, None, True),
+        (3, "", True),
+        (3, "3", True),
+        (2, "1,2,5", True),
+        (3, "2-4", True),
+        (5, "3-", True),
+        (2, "-3", True),
+        (5, "1-3", False),
+        (1, "2-", False),
+        (4, "-3", False),
+        (3, "1,,5", False),
+    ],
+)
+def test_is_page_selected(page_no, page_spec, expected):
+    assert search.is_page_selected(
+        page_no, page_spec, 5
+    ) is expected
+
+
+#あいまい見出し検索のテスト
+@pytest.mark.parametrize(
+    ("text", "heading", "threshold", "expected"),
+    [
+        ("破産手続開始", "破産手続開始", 90, True),
+        ("破産手続開姶", "破産手続開始", 80, True),
+        ("全く異なる文字列", "破産手続開始", 90, False),
+        ("", "破産手続開始", 90, False),
+        ("破産手続開始", "", 90, False),
+        ("", "", 90, False),
+        ("破産手続開始及び免責", "破産手続開始", 90, False),
+    ],
+)
+def test_fuzzy_heading_match(text, heading, threshold, expected):
+    assert search.fuzzy_heading_match(
+        text, heading, threshold
+    ) is expected
+
+
+#画像前処理レベル0のテスト
+def test_preprocess_image_level0():
+    from PIL import Image
+
+    image = Image.new("RGB", (10, 10), "white")
+
+    result = search.preprocess_image(image, level=0)
+
+    # レベル0では元画像をそのまま返す
+    assert result is image
+
+
+#画像前処理レベル1～3のテスト
+@pytest.mark.parametrize("level", [1, 2, 3])
+def test_preprocess_image_levels(level):
+    from PIL import Image
+
+    image = Image.new("RGB", (10, 10), "white")
+    settings = {
+        1: (1.0, 100, 0),
+        2: (2.0, 250, 0),
+        3: (3.0, 500, 0),
+    }
+
+    result = search.preprocess_image(
+        image, level=level, settings=settings
+    )
+
+    assert result.size == image.size
+    assert result.mode == "L"
+    assert result is not image
+
+
+#画像前処理の不正なレベル
+@pytest.mark.parametrize("level", [-1, 4, 1.0, "1", True])
+def test_preprocess_image_invalid_level(level):
+    from PIL import Image
+
+    image = Image.new("RGB", (10, 10), "white")
+
+    with pytest.raises(ValueError):
+        search.preprocess_image(image, level=level)
+
+
+#画像前処理の設定不足
+@pytest.mark.parametrize(
+    ("settings", "level"),
+    [
+        (None, 1),
+        ({}, 1),
+        ([], 1),
+        ({1: [1.0, 100]}, 1),
+        ({1: [1.0, 100, 0, 1]}, 1),
+        ({1: "invalid"}, 1),
+    ],
+)
+def test_preprocess_image_invalid_settings(settings, level):
+    from PIL import Image
+
+    image = Image.new("RGB", (10, 10), "white")
+
+    with pytest.raises(ValueError):
+        search.preprocess_image(
+            image, level=level, settings=settings
+        )
+
+
+#画像前処理のパラメータ範囲チェック
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ((0.0, 100, 0), "radius"),
+        ((10.1, 100, 0), "radius"),
+        ((1.0, 501, 0), "percent"),
+        ((1.0, -1, 0), "percent"),
+        ((1.0, 100, 256), "threshold"),
+        ((1.0, 100, -1), "threshold"),
+        ((1.0, 100.5, 0), "percent"),
+        ((1.0, 100, 0.5), "threshold"),
+        ((1.0, float("inf"), 0), "有限"),
+    ],
+)
+def test_preprocess_image_invalid_parameters(params, message):
+    from PIL import Image
+
+    image = Image.new("RGB", (10, 10), "white")
+
+    with pytest.raises(ValueError, match=message):
+        search.preprocess_image(
+            image, level=1, settings={1: params}
+        )
+
+
+#Tesseractのバージョン取得成功
+def test_get_ocr_version_tesseract(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        search,
+        "find_tesseract",
+        lambda executable: Path("tesseract.exe"),
+    )
+
+    monkeypatch.setattr(
+        search.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="tesseract 5.4.1\nleptonica-1.84.1",
+            stderr="",
+        ),
+    )
+
+    assert search.get_ocr_version(
+        "tesseract", "tesseract.exe"
+    ) == "5.4.1"
+
+
+#Tesseractの標準エラーからバージョン取得
+def test_get_ocr_version_tesseract_stderr(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        search,
+        "find_tesseract",
+        lambda executable: Path("tesseract.exe"),
+    )
+
+    monkeypatch.setattr(
+        search.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="",
+            stderr="tesseract 5.3.0",
+        ),
+    )
+
+    assert search.get_ocr_version(
+        "tesseract", "tesseract.exe"
+    ) == "5.3.0"
+
+
+#NDL OCR-Liteのバージョン取得成功
+def test_get_ocr_version_ndlocr(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        search.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=(
+                "other-tool v1.0\n"
+                "ndlocr-lite v2.0.0\n"
+            ),
+            stderr="",
+        ),
+    )
+
+    assert search.get_ocr_version(
+        "ndlocr-lite", None
+    ) == "2.0.0"
+
+
+#OCRバージョン取得失敗
+@pytest.mark.parametrize(
+    ("ocr", "returncode", "stdout", "stderr"),
+    [
+        ("tesseract", 1, "", "error"),
+        ("tesseract", 0, "", ""),
+        ("ndlocr-lite", 1, "", "error"),
+        ("ndlocr-lite", 0, "other-tool v1.0", ""),
+    ],
+)
+def test_get_ocr_version_failed(
+    monkeypatch, ocr, returncode, stdout, stderr
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        search,
+        "find_tesseract",
+        lambda executable: Path("tesseract.exe"),
+    )
+
+    monkeypatch.setattr(
+        search.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=returncode,
+            stdout=stdout,
+            stderr=stderr,
+        ),
+    )
+
+    assert search.get_ocr_version(
+        ocr, "tesseract.exe"
+    ) == "取得失敗"
+
+
+#OCRバージョン取得時の例外
+@pytest.mark.parametrize(
+    "exception",
+    [
+        OSError("実行ファイルが見つかりません"),
+        subprocess.TimeoutExpired("uv", 10),
+    ],
+)
+def test_get_ocr_version_exception(monkeypatch, exception):
+    def raise_exception(*args, **kwargs):
+        raise exception
+
+    monkeypatch.setattr(
+        search.subprocess,
+        "run",
+        raise_exception,
+    )
+
+    assert search.get_ocr_version(
+        "ndlocr-lite", None
+    ) == "取得失敗"
+
+
+#INIファイルパスの生成
+def test_get_inifile(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        search,
+        "SCR_PATH",
+        tmp_path / "search.py",
+    )
+    monkeypatch.setattr(
+        search,
+        "BASE_FOLDER",
+        tmp_path,
+    )
+
+    assert search.get_inifile() == (
+        tmp_path / "search.ini"
+    )
+
+
+#インストール済みパッケージのバージョン取得
+def test_get_package_version(monkeypatch):
+    monkeypatch.setattr(
+        search,
+        "package_version",
+        lambda name: "1.2.3",
+    )
+    assert search.get_package_version("sample") == "1.2.3"
+
+
+#未インストールパッケージのバージョン取得
+def test_get_package_version_not_found(monkeypatch):
+    def raise_not_found(name):
+        raise search.PackageNotFoundError(name)
+
+    monkeypatch.setattr(search, "package_version", raise_not_found)
+
+    assert search.get_package_version("missing-package") == "不明"
+
+
+#デフォルトINIの作成
+def test_create_default_ini(tmp_path):
+    ini_path = tmp_path / "subdir" / "kanpo_search.ini"
+
+    search.create_default_ini(ini_path)
+
+    assert ini_path.exists()
+    content = ini_path.read_text(encoding="utf-8")
+    assert "[官報]" in content
+    assert "[OCR]" in content
+    assert "[出力]" in content
+    assert "裁判所=*地方裁判所*" in content
+    assert "ocr=ndlocr-lite" in content
+
+
+#デフォルトINIの設定内容
+def test_create_default_ini_readable(tmp_path):
+    ini_path = tmp_path / "kanpo_search.ini"
+
+    search.create_default_ini(ini_path)
+    parser = search.read_ini(ini_path)
+
+    assert parser.get("官報", "裁判所") == "*地方裁判所*"
+    assert int(parser.get("官報", "段組数")) == 4
+    assert parser.get("OCR", "ocr") == "ndlocr-lite"
+
+
+#Tesseractの指定パスを優先
+def test_find_tesseract_configured_path(tmp_path, monkeypatch):
+    exe = tmp_path / "tesseract.exe"
+    exe.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(
+        search.shutil,
+        "which",
+        lambda name: None,
+    )
+
+    assert search.find_tesseract(str(exe)) == str(exe)
+
+
+#TesseractをPATHから検索
+def test_find_tesseract_from_path(monkeypatch):
+    monkeypatch.setattr(
+        search.shutil,
+        "which",
+        lambda name: "C:/tools/tesseract.exe",
+    )
+
+    assert search.find_tesseract("") == "C:/tools/tesseract.exe"
+
+
+#Tesseractが見つからない場合
+def test_find_tesseract_not_found(monkeypatch):
+    monkeypatch.setattr(
+        search.shutil,
+        "which",
+        lambda name: None,
+    )
+    monkeypatch.setattr(
+        search.Path,
+        "exists",
+        lambda self: False,
+    )
+
+    with pytest.raises(FileNotFoundError, match="Tesseract OCR"):
+        search.find_tesseract("")
+
+
+#ndlocr-liteの指定パスを優先
+def test_find_ndlocr_lite_configured_path(tmp_path, monkeypatch):
+    exe = tmp_path / "ndlocr-lite.exe"
+    exe.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(
+        search.shutil,
+        "which",
+        lambda name: None,
+    )
+
+    assert search.find_ndlocr_lite(str(exe)) == str(exe)
+
+
+#ndlocr-liteをPATHから検索
+def test_find_ndlocr_lite_from_path(monkeypatch):
+    monkeypatch.setattr(
+        search.shutil,
+        "which",
+        lambda name: "C:/tools/ndlocr-lite.exe",
+    )
+
+    assert search.find_ndlocr_lite("") == "C:/tools/ndlocr-lite.exe"
+
+
+#ndlocr-liteが見つからない場合
+def test_find_ndlocr_lite_not_found(monkeypatch):
+    monkeypatch.setattr(
+        search.shutil,
+        "which",
+        lambda name: None,
+    )
+    monkeypatch.setattr(
+        search.Path,
+        "exists",
+        lambda self: False,
+    )
+
+    with pytest.raises(FileNotFoundError, match="ndlocr-lite"):
+        search.find_ndlocr_lite("")
+
+
+#Tesseractの正常実行
+def test_run_tesseract_success(monkeypatch):
+    def mock_run(*args, **kwargs):
+        return type(
+            "Result",
+            (),
+            {"returncode": 0, "stdout": "OCR結果", "stderr": ""},
+        )()
+
+    monkeypatch.setattr(search.subprocess, "run", mock_run)
+
+    result = search.run_tesseract(
+        "tesseract.exe",
+        "sample.png",
+        "jpn",
+        6,
+    )
+
+    assert result == "OCR結果"
+
+
+#Tesseractの実行失敗
+def test_run_tesseract_failure(monkeypatch):
+    def mock_run(*args, **kwargs):
+        return type(
+            "Result",
+            (),
+            {"returncode": 1, "stdout": "", "stderr": "OCR error"},
+        )()
+
+    monkeypatch.setattr(search.subprocess, "run", mock_run)
+
+    with pytest.raises(RuntimeError, match="OCR error"):
+        search.run_tesseract(
+            "tesseract.exe",
+            "sample.png",
+            "jpn",
+            6,
+        )
+
+
+#OCRテキストの改行・末尾空白の正規化
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("ABC\r\nDEF\r\n", "ABC\nDEF"),
+        ("ABC\rDEF\r", "ABC\nDEF"),
+        (" ABC  \n DEF   ", "ABC\n DEF"),
+        ("", ""),
+    ],
+)
+def test_normalize_text(source, expected):
+    assert search.normalize_text(source) == expected
+
+
+#見出し行の完全一致
+def test_heading_line_matches_exact():
+    assert search.heading_line_matches(
+        "破産手続開始",
+        "破産手続開始",
+    )
+
+
+#見出しの後ろに段番号が付く場合
+@pytest.mark.parametrize(
+    "suffix",
+    ["1", "１２", "|", "：", "i"],
+)
+def test_heading_line_matches_suffix(suffix):
+    assert search.heading_line_matches(
+        "破産手続開始" + suffix,
+        "破産手続開始",
+    )
+
+
+#見出しの不一致
+def test_heading_line_matches_not_match():
+    assert not search.heading_line_matches(
+        "破産手続廃止",
+        "破産手続開始",
+    )
+
+
+#あいまい検索による見出し判定
+def test_heading_line_matches_fuzzy():
+    assert search.heading_line_matches(
+        "破産手続開姶",
+        "破産手続開始",
+        fuzzy_search=True,
+        threshold_percent=80,
+    )
+
+
+
+# main() の正常終了テスト
+def test_main_success(test_ini, tmp_path, monkeypatch):
+    pdf = tmp_path / "sample.pdf"
+    pdf.write_bytes(b"%PDF-dummy")
+
+    output_dir = tmp_path / "output"
+
+    # PDF処理をモックする
+    calls = []
+
+    def mock_process_pdf(*args):
+        calls.append(args)
+        return "OK", "正常終了"
+
+    monkeypatch.setattr(
+        search,
+        "process_pdf",
+        mock_process_pdf,
+    )
+
+    result = search.main([
+        "-f", str(pdf),
+        "-o", str(output_dir),
+        "-c", str(test_ini),
+    ])
+
+    assert result == 0
+    assert len(calls) == 1
+    assert calls[0][0] == pdf
+    assert (output_dir / "kanpo_search_log.csv").exists()
+
+
+# main() のPDF処理失敗テスト
+def test_main_process_pdf_failure(test_ini, tmp_path, monkeypatch):
+    pdf = tmp_path / "sample.pdf"
+    pdf.write_bytes(b"%PDF-dummy")
+
+    output_dir = tmp_path / "output"
+
+    # PDF処理がNGを返すようにする
+    def mock_process_pdf(*args):
+        return "NG", "テスト用エラー"
+
+    monkeypatch.setattr(
+        search,
+        "process_pdf",
+        mock_process_pdf,
+    )
+
+    result = search.main([
+        "-f", str(pdf),
+        "-o", str(output_dir),
+        "-c", str(test_ini),
+    ])
+
+    assert result == 1
+    assert (output_dir / "kanpo_search_log.csv").exists()
+
+
+# main() のPDF処理例外テスト
+def test_main_process_pdf_exception(test_ini, tmp_path, monkeypatch):
+    pdf = tmp_path / "sample.pdf"
+    pdf.write_bytes(b"%PDF-dummy")
+
+    output_dir = tmp_path / "output"
+
+    # PDF処理で例外を発生させる
+    def mock_process_pdf(*args):
+        raise RuntimeError("テスト用例外")
+
+    monkeypatch.setattr(
+        search,
+        "process_pdf",
+        mock_process_pdf,
+    )
+
+    result = search.main([
+        "-f", str(pdf),
+        "-o", str(output_dir),
+        "-c", str(test_ini),
+    ])
+
+    assert result == 1
+    assert (output_dir / "kanpo_search_log.csv").exists()
+
+    # CSVに例外内容が記録されていることを確認
+    csv_text = (output_dir / "kanpo_search_log.csv").read_text(
+        encoding="utf-8-sig"
+    )
+    assert "テスト用例外" in csv_text
+
+
+# main() の入力PDF不存在テスト
+def test_main_pdf_not_found(test_ini, tmp_path):
+    pdf = tmp_path / "not_found.pdf"
+    output_dir = tmp_path / "output"
+
+    result = search.main([
+        "-f", str(pdf),
+        "-o", str(output_dir),
+        "-c", str(test_ini),
+    ])
+
+    assert result == 1
+    assert (output_dir / "kanpo_search_log.csv").exists()
+
+    csv_text = (output_dir / "kanpo_search_log.csv").read_text(
+        encoding="utf-8-sig"
+    )
+    assert "not_found.pdf" in csv_text
+
+
+# main() の入力フォルダにPDFがない場合のテスト
+def test_main_empty_source_dir(test_ini, tmp_path):
+    source_dir = tmp_path / "empty"
+    source_dir.mkdir()
+
+    output_dir = tmp_path / "output"
+
+    result = search.main([
+        "-s", str(source_dir),
+        "-o", str(output_dir),
+        "-c", str(test_ini),
+    ])
+
+    assert result == 1
+
+
+# main() の出力フォルダ作成失敗テスト
+def test_main_output_dir_error(test_ini, tmp_path, monkeypatch):
+    pdf = tmp_path / "sample.pdf"
+    pdf.write_bytes(b"%PDF-dummy")
+
+    output_dir = tmp_path / "output"
+
+    # Path.mkdir() でエラーを発生させる
+    def mock_mkdir(self, *args, **kwargs):
+        raise OSError("テスト用フォルダ作成エラー")
+
+    monkeypatch.setattr(Path, "mkdir", mock_mkdir)
+
+    result = search.main([
+        "-f", str(pdf),
+        "-o", str(output_dir),
+        "-c", str(test_ini),
+    ])
+
+    assert result == 1
+
+
+# main() の指定INIファイル不存在テスト
+def test_main_config_not_found(tmp_path):
+    pdf = tmp_path / "sample.pdf"
+    pdf.write_bytes(b"%PDF-dummy")
+
+    config = tmp_path / "not_found.ini"
+    output_dir = tmp_path / "output"
+
+    result = search.main([
+        "-f", str(pdf),
+        "-o", str(output_dir),
+        "-c", str(config),
+    ])
+
+    assert result == 1
+
+
+
+def test_main_default_ini_create_error(tmp_path, monkeypatch, capsys):
+    ini_path = tmp_path / "default.ini"
+    pdf = tmp_path / "dummy.pdf"
+    output_dir = tmp_path / "output"
+
+    # デフォルトINIの保存先を一時フォルダに変更
+    monkeypatch.setattr(
+        search, "get_inifile", lambda: ini_path
+    )
+
+    # INI作成時にOSErrorを発生させる
+    def mock_create_default_ini(path):
+        raise OSError("Permission denied")
+
+    monkeypatch.setattr(
+        search, "create_default_ini", mock_create_default_ini
+    )
+
+    result = search.main([
+        "-f", str(pdf),
+        "-o", str(output_dir),
+    ])
+
+    captured = capsys.readouterr()
+
+    assert result == search.NG_VAL
+    assert "INIファイルの作成に失敗しました" in captured.out
+    assert "Permission denied" in captured.out
+
+
+
+# main() の入力フォルダ不存在テスト
+def test_main_source_dir_not_found(test_ini, tmp_path, capsys):
+    source_dir = tmp_path / "not_found"
+    output_dir = tmp_path / "output"
+
+    result = search.main([
+        "-s", str(source_dir),
+        "-o", str(output_dir),
+        "-c", str(test_ini),
+    ])
+
+    captured = capsys.readouterr()
+
+    assert result == search.NG_VAL
+    assert "入力フォルダが見つかりません" in captured.out
+    assert str(source_dir.resolve()) in captured.out

@@ -151,7 +151,7 @@ def main(args=None) -> int:
 
             start_page = find_start_page(pdf_path)
             if start_page is None:
-                print("SKIP: 2ページ目以降に「諸事項」が見つかりません。")
+                print("SKIP: 検索対象の「諸事項」が見つかりません。")
                 continue
 
             print(f"「諸事項」検出ページ: {start_page}")
