@@ -883,6 +883,7 @@ def detect_body_vertical_bounds(image, columns):
 
 def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     """PDFをOCRし、次の段・次のページに続く公告を結合して抽出する。"""
+    crop_start_time = time.perf_counter()
     ini_parser = read_ini(ini_path)
 
     court_patterns = split_patterns(ini_parser.get("官報", "裁判所"))
@@ -1141,6 +1142,13 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
                             "column": column_no + 1,
                         }
                     )
+
+    #全ページの画像クロップ・前処理・保存にかかった時間
+    print(
+        f"画像クロップ処理: "
+        f"{time.perf_counter() - crop_start_time:.2f}秒",
+        flush=True,
+    )
 
     # NDL OCR-Liteは全ページ・全段の画像作成が終わってから一度だけ起動する。
     if ocr == "ndlocr-lite" and pending_ocr:
