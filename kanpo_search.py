@@ -47,7 +47,7 @@ except ImportError as e:
 OK_VAL = 0
 NG_VAL = 1
 
-__version_short__ = f"0.0.11, python={platform.python_version()} {platform.architecture()[0]}"
+__version_short__ = f"0.0.12, python={platform.python_version()} {platform.architecture()[0]}"
 __version__ = f"{__version_short__}\n"
 __copyright__ = "pukkunk"
 __author__ = "pukkunk"
@@ -205,6 +205,7 @@ def get_ini_dict_val() -> ini.IniDict:
             "あいまい検索": {"type": int, "inf": 1},
             "あいまい検索一致率": {"type": int, "inf": 90},
             "skip_vertical": {"type": str, "inf": "enable"},  #縦書きページのスキップ設定
+            "vertical_continue_pages": {"type": int, "inf": 0},	#横書きから縦書きに切り替わった後、追加処理する縦書きページ数
         },
         "OCR": {
             "ocr": {"type": str, "inf": "ndlocr-lite"},
@@ -252,6 +253,8 @@ def create_default_ini(ini_path: Path) -> None:
         "",
         "; 縦書きページのスキップ: enable=スキップ、disable=処理する",
         "skip_vertical=enable",
+        "; 横書きから縦書きに切り替わった後に処理するページ数（0=追加なし）",
+        "vertical_continue_pages=0",
         "",
         "[OCR]",
         "; OCRエンジン: tesseract または ndlocr-lite",
@@ -896,6 +899,13 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
             "[官報] skip_verticalはenableまたはdisableを指定してください。"
         )
     skip_vertical = skip_vertical_value == "enable"
+    vertical_continue_pages = ini_parser.get(
+        "官報", "vertical_continue_pages"
+    )
+    if vertical_continue_pages < 0:
+        raise ValueError(
+            "[官報] vertical_continue_pagesは0以上を指定してください。"
+        )
     columns = ini_parser.get("官報", "段組数")
     ocr_executable = ini_parser.get("OCR", "実行ファイル")
     language = ini_parser.get("OCR", "言語")
@@ -974,6 +984,8 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     print(f"あいまい検索: {'ON' if fuzzy_enabled == 1 else 'OFF'}")
     print(f"あいまい検索一致率: {fuzzy_threshold}%")
     print(f"エッジ強調: {edge_level}")
+    if vertical_continue_pages > 0:
+        print(f"縦書き継続ページ数: {vertical_continue_pages}")
 
     # 全ページを確認し、横向きページ（縦段組み）のみOCRする。
     # 官報では、横向きページを縦段組み、縦向きページを横段組みとして扱う。
@@ -983,6 +995,7 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     processed_landscape_pages = 0
     processed_portrait_pages = 0
     horizontal_page_found = False  #最初の横向きページを検出したか
+    vertical_continue_remaining = 0
     # 解像度ごとの共通作業フォルダー
     ocr_work_dir = pdf_path.parent / f".tmp{dpi}dpi"
     image_base_dir = ocr_work_dir / "img"
@@ -1014,19 +1027,29 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
                 #ページの向きを判定する
                 is_vertical = page_width <= page_height
 
-                #最初の横向きページを検出するまでは縦書きも処理する。
+                #横書きページを検出したら、縦書き継続ページ数を設定する。
                 if not is_vertical:
                     horizontal_page_found = True
+                    vertical_continue_remaining = vertical_continue_pages
 
-                #最初の横向きページ以降、縦書きをスキップする。
+                #横書きページ検出後の縦書きページを判定する。
                 if is_vertical and skip_vertical and horizontal_page_found:
-                    skipped_portrait_pages += 1
 
-                    print(
-                        f"ページ {page_no}: 縦向き "
-                        f"({page_width:.1f} x {page_height:.1f}) のため除外 "
-                    )
-                    continue
+                    #指定ページ数以内なら縦書きも処理する。
+                    if vertical_continue_remaining > 0:
+                        vertical_continue_remaining -= 1
+                        print(
+                            f"ページ {page_no}: 縦向き・継続処理 "
+                            f"(残り {vertical_continue_remaining} ページ)"
+                        )
+
+                    else:
+                        skipped_portrait_pages += 1
+                        print(
+                            f"ページ {page_no}: 縦向き "
+                            f"({page_width:.1f} x {page_height:.1f}) のため除外"
+                        )
+                        continue
 
                 # 縦向きページも処理対象にする
                 if is_vertical:
