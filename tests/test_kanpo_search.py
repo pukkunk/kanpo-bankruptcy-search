@@ -110,6 +110,11 @@ def create_test_ini(test_ini, tmp_path, section, settings):
         ("1,,3,", 10, {1, 3}),
         ("10", 10, {10}),
         ("1", 10, {1}),
+        ("1,3,5", 5, {1, 3, 5}),  #修正
+        ("2-4", 5, {2, 3, 4}),  #修正
+        ("3-", 5, {3, 4, 5}),  #修正
+        ("-3", 5, {1, 2, 3}),  #修正
+        ("1, 3-4, 5", 5, {1, 3, 4, 5}),  #修正
     ],
 )
 def test_parse_page_ranges_valid(page_spec, total_pages, expected):
@@ -131,6 +136,14 @@ def test_parse_page_ranges_valid(page_spec, total_pages, expected):
         ("1-abc", 10),
         ("abc-5", 10),
         ("-", 10),
+        ("0", 5),
+        ("6", 5),
+        ("0-2", 5),
+        ("3-2", 5),
+        ("1-6", 5),
+        ("abc", 5),
+        ("1-abc", 5),
+        ("-0", 5),
     ],
 )
 def test_parse_page_ranges_invalid(page_spec, total_pages):
@@ -273,7 +286,7 @@ def test_real_pdf_edu_search_resolution400(sample_pdfs, test_ini, tmp_path):
 #skip_vertical=disableで縦書きページを処理する実PDFテスト
 @pytest.mark.integration
 @pytest.mark.network
-def test_real_pdf_vertical_pages(sample_pdfs, test_ini, tmp_path):
+def test_real_pdf_vertical_pages(test_ini, tmp_path):
     pdf = ROOT / "testdata" / "pdf" / "20261201h01839full00010032.pdf"
     assert pdf.exists(), f"テスト対象PDFが見つかりません: {pdf}"
 
@@ -285,13 +298,12 @@ def test_real_pdf_vertical_pages(sample_pdfs, test_ini, tmp_path):
             "skip_vertical": "disable",
         },
     )
+
     ini_path = create_test_ini(
-        test_ini,
+        ini_path,
         tmp_path,
         "OCR",
-        {
-            "中間データ出力": 0,
-        },
+        {"中間データ出力": 0},
     )
 
     status, detail = search.process_pdf(
@@ -389,13 +401,15 @@ def test_preprocess_image_edge_levels(level, settings):
 
 
 # エッジ強調の異常系テスト
-@pytest.mark.parametrize("level", [-1, 4, 1.0, "1", None])
+@pytest.mark.parametrize(
+    "level",
+    [-1, 4, 1.0, "1", None, True],
+)
 def test_preprocess_image_invalid_level(level):
     image = search.Image.new("RGB", (10, 10), "white")
 
     with pytest.raises(ValueError):
         search.preprocess_image(image, level=level)
-
 
 def test_preprocess_image_missing_settings():
     image = search.Image.new("RGB", (10, 10), "white")
@@ -506,6 +520,8 @@ PROCESS_PDF_DEFAULTS = {
     ("OCR", "device"): "cpu",
     ("OCR", "ocr"): "ndlocr-lite",
     ("出力", "文字コード"): "utf-8",
+    #縦書き継続ページ数のデフォルト値
+    ("官報", "vertical_continue_pages"): 0,
 }
 
 
@@ -550,6 +566,8 @@ class FakeProcessIni:
          "段組数"),
         ({("OCR", "中間データ出力"): 2},
          "中間データ出力"),
+        #縦書き継続ページ数に負数は指定できない
+        ({("官報", "vertical_continue_pages"): -1}, "vertical_continue_pages"),
     ],
 )
 def test_process_pdf_invalid_settings(
@@ -560,6 +578,13 @@ def test_process_pdf_invalid_settings(
         search,
         "read_ini",
         lambda path: FakeProcessIni(overrides),
+    )
+
+    #NDL OCR-Liteの一括処理をモックする
+    monkeypatch.setattr(
+        search,
+        "run_ndlocr_lite_batch",
+        lambda *args, **kwargs: [""] * len(args[3]),
     )
 
     # OCR実行ファイルの検索をモックする
@@ -577,46 +602,6 @@ def test_process_pdf_invalid_settings(
             None,
             output_dir=tmp_path / "out",
         )
-
-
-#ページ指定関数のテスト
-@pytest.mark.parametrize(
-    ("page_spec", "total_pages", "expected"),
-    [
-        (None, 5, {1, 2, 3, 4, 5}),
-        ("", 3, {1, 2, 3}),
-        ("1", 5, {1}),
-        ("1,3,5", 5, {1, 3, 5}),
-        ("2-4", 5, {2, 3, 4}),
-        ("3-", 5, {3, 4, 5}),
-        ("-3", 5, {1, 2, 3}),
-        ("1, 3-4, 5", 5, {1, 3, 4, 5}),
-        ("1,,3,", 5, {1, 3}),
-    ],
-)
-def test_parse_page_ranges(page_spec, total_pages, expected):
-    assert search.parse_page_ranges(
-        page_spec, total_pages
-    ) == expected
-
-
-#不正なページ指定のテスト
-@pytest.mark.parametrize(
-    "page_spec",
-    [
-        "0",
-        "6",
-        "0-2",
-        "3-2",
-        "1-6",
-        "abc",
-        "1-abc",
-        "-0",
-    ],
-)
-def test_parse_page_ranges_invalid(page_spec):
-    with pytest.raises(ValueError):
-        search.parse_page_ranges(page_spec, 5)
 
 
 #指定ページの判定テスト
@@ -661,18 +646,6 @@ def test_fuzzy_heading_match(text, heading, threshold, expected):
     ) is expected
 
 
-#画像前処理レベル0のテスト
-def test_preprocess_image_level0():
-    from PIL import Image
-
-    image = Image.new("RGB", (10, 10), "white")
-
-    result = search.preprocess_image(image, level=0)
-
-    # レベル0では元画像をそのまま返す
-    assert result is image
-
-
 #画像前処理レベル1～3のテスト
 @pytest.mark.parametrize("level", [1, 2, 3])
 def test_preprocess_image_levels(level):
@@ -692,17 +665,6 @@ def test_preprocess_image_levels(level):
     assert result.size == image.size
     assert result.mode == "L"
     assert result is not image
-
-
-#画像前処理の不正なレベル
-@pytest.mark.parametrize("level", [-1, 4, 1.0, "1", True])
-def test_preprocess_image_invalid_level(level):
-    from PIL import Image
-
-    image = Image.new("RGB", (10, 10), "white")
-
-    with pytest.raises(ValueError):
-        search.preprocess_image(image, level=level)
 
 
 #画像前処理の設定不足
@@ -1343,3 +1305,227 @@ def test_main_source_dir_not_found(test_ini, tmp_path, capsys):
     assert result == search.NG_VAL
     assert "入力フォルダが見つかりません" in captured.out
     assert str(source_dir.resolve()) in captured.out
+
+# 縦書き継続ページ数テスト用のPDFモック
+class FakeVerticalPage:
+    def __init__(self, is_vertical):
+        self.is_vertical = is_vertical
+        self.render_called = False
+        self.closed = False
+
+    def get_size(self):
+        if self.is_vertical:
+            return 80, 100
+        return 100, 80
+
+    def get_rotation(self):
+        return 0
+
+    def render(self, scale):
+        from PIL import Image
+
+        self.render_called = True
+
+        if self.is_vertical:
+            image = Image.new("RGB", (80, 100), "white")
+        else:
+            image = Image.new("RGB", (100, 80), "white")
+
+        return FakeVerticalRender(image)
+
+    def close(self):
+        self.closed = True
+
+
+# PDFページの描画結果を再現
+class FakeVerticalRender:
+    def __init__(self, image):
+        self.image = image
+
+    def to_pil(self):
+        return self.image
+
+
+# PDFドキュメントを再現
+class FakeVerticalDocument:
+    def __init__(self, page_directions):
+        self.pages = [
+            FakeVerticalPage(is_vertical)
+            for is_vertical in page_directions
+        ]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+    def __len__(self):
+        return len(self.pages)
+
+    def __getitem__(self, index):
+        return self.pages[index]
+
+
+# 縦書き継続処理のテストケース
+@pytest.mark.parametrize(
+    (
+        "skip_vertical",
+        "vertical_continue_pages",
+        "page_directions",
+        "expected_pages",
+    ),
+    [
+        # 横→縦→縦：追加処理0ページ
+        ("enable", 0, [False, True, True], [1]),
+
+        # 横→縦→縦：追加処理1ページ
+        ("enable", 1, [False, True, True], [1, 2]),
+
+        # 横→縦→縦→縦：追加処理2ページ
+        ("enable", 2, [False, True, True, True], [1, 2, 3]),
+
+        # 横→縦→横→縦→縦：横向きに戻ると再設定
+        ("enable", 1, [False, True, False, True, True], [1, 2, 3, 4]),
+
+        # 最初から縦向き：最初の横向き検出前は処理
+        ("enable", 0, [True, True], [1, 2]),
+
+        # 縦書きスキップ無効：すべて処理
+        ("disable", 0, [False, True, True], [1, 2, 3]),
+
+        # 継続数を使い切った後、横向きが2ページ続く
+        # 2ページ目の横向きで継続数が再設定される
+        (
+            "enable", 1,
+            [False, True, True, False, False, True, True],
+            [1, 2, 4, 5, 6],
+        ),
+
+        # 継続数2ページ：途中で上限を超えた後、横向きに戻る
+        (
+            "enable", 2,
+            [False, True, True, True, False, True, True],
+            [1, 2, 3, 5, 6, 7],
+        ),
+    ],
+)
+def test_vertical_continue_pages(
+    test_ini,
+    tmp_path,
+    monkeypatch,
+    skip_vertical,
+    vertical_continue_pages,
+    page_directions,
+    expected_pages,
+):
+    pdf = tmp_path / "vertical_test.pdf"
+    pdf.write_bytes(b"%PDF-dummy")
+
+    # INI設定を変更
+    ini_path = create_test_ini(
+        test_ini,
+        tmp_path,
+        "官報",
+        {
+            "skip_vertical": skip_vertical,
+            "vertical_continue_pages": vertical_continue_pages,
+            "裁判所": "none",
+        },
+    )
+
+    # OCR方式も明示的にTesseractに固定
+    parser = search.read_ini(ini_path)
+    parser.set("OCR", "ocr", "tesseract")
+    parser.set("OCR", "実行ファイル", "fake-tesseract")
+    parser.set("OCR", "中間データ出力", 0)
+    parser.save()
+
+    # テスト用PDFドキュメント
+    fake_document = FakeVerticalDocument(page_directions)
+
+    monkeypatch.setattr(
+        search.pdfium,
+        "PdfDocument",
+        lambda path: fake_document,
+    )
+
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    # OCR実行ファイルの検索をモック
+    monkeypatch.setattr(
+        search,
+        "find_tesseract",
+        lambda path: "fake-tesseract",
+    )
+
+    # OCRに渡されたページ番号を記録
+    ocr_pages = []
+
+    def mock_run_tesseract(executable, image_path, language, psm):
+        image_name = Path(image_path).name
+        page_no = int(image_name.split("_p")[1].split("_")[0])
+        ocr_pages.append(page_no)
+        return ""
+
+    monkeypatch.setattr(
+        search,
+        "run_tesseract",
+        mock_run_tesseract,
+    )
+
+    # 本文領域の検出をモック
+    monkeypatch.setattr(
+        search,
+        "detect_body_vertical_bounds",
+        lambda image, columns: (0, image.height),
+    )
+
+    monkeypatch.setattr(
+        search,
+        "detect_body_horizontal_bounds",
+        lambda image, columns: (0, image.width),
+    )
+
+    # 画像前処理はそのまま返す
+    monkeypatch.setattr(
+        search,
+        "preprocess_image",
+        lambda image, *args, **kwargs: image,
+    )
+
+    status, detail = search.process_pdf(
+        pdf,
+        ini_path,
+        None,
+        None,
+        output_dir,
+    )
+
+    assert status == "OK", detail
+
+    # PDFの描画対象ページを確認
+    actual_rendered_pages = [
+        page_no
+        for page_no, page in enumerate(
+            fake_document.pages,
+            start=1,
+        )
+        if page.render_called
+    ]
+
+    assert actual_rendered_pages == expected_pages
+
+    # OCR実行対象ページも確認
+    actual_ocr_pages = sorted(set(ocr_pages))
+    assert actual_ocr_pages == expected_pages
+
+    # 1ページにつき4段をOCRしていることを確認
+    assert len(ocr_pages) == len(expected_pages) * 4
+
+    # 取得したページはすべてcloseされていること
+    assert all(
+        page.closed
+        for page in fake_document.pages
+    )
