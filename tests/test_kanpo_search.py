@@ -1379,6 +1379,9 @@ class FakeVerticalDocument:
         # 横→縦→縦：追加処理0ページ
         ("enable", 0, [False, True, True], [1]),
 
+        # vertical_continue_pages=0：縦書きページは継続処理しない
+        ("enable", 0, [False, True, True, True], [1]),
+
         # 横→縦→縦：追加処理1ページ
         ("enable", 1, [False, True, True], [1, 2]),
 
