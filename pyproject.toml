@@ -1,6 +1,6 @@
 [project]
 name = "kanpo-search"
-version = "0.0.13"
+version = "0.0.14"
 description = "Add your description here"
 readme = "README.md"
 authors = [
@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.11"
 dependencies = [
     "ini-cfg-parser>=0.1.11",
+    "numpy>=2.4.6",
     "pillow>=13.0.0",
     "pypdfium2>=5.15.2",
     "requests>=2.34.2",

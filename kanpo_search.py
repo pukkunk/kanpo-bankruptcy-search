@@ -18,10 +18,19 @@ from pathlib import Path
 from typing import List
 
 try:
+    import numpy as np
+except ImportError as e:
+    msg = "The 'numpy' module is required but not installed.\n"
+    msg += "You can install it with: uv add numpy\n"
+    msg += f"Details: {e}"
+    print(msg)
+    raise SystemExit(1)
+
+try:
     import pypdfium2 as pdfium
 except ImportError as e:
     msg = "The 'pypdfium2' module is required but not installed.\n"
-    msg += "You can install it with: python -m pip install pypdfium2\n"
+    msg += "You can install it with: uv add pypdfium2\n"
     msg += f"Details: {e}"
     print(msg)
     raise SystemExit(1)
@@ -30,7 +39,7 @@ try:
     import ini_cfg_parser as ini
 except ImportError as e:
     msg = "The 'ini_cfg_parser' module is required but not installed.\n"
-    msg += "You can install it with: python -m pip install ini_cfg_parser\n"
+    msg += "You can install it with: uv add ini-cfg-parser\n"  #修正
     msg += f"Details: {e}"
     print(msg)
     raise SystemExit(1)
@@ -39,7 +48,7 @@ try:
     from PIL import Image, ImageFilter, ImageOps
 except ImportError as e:
     msg = "The 'Pillow' package is required but not installed.\n"
-    msg += "You can install it with: python -m pip install Pillow\n"
+    msg += "You can install it with: uv add pillow\n"  #修正
     msg += f"Details: {e}"
     print(msg)
     raise SystemExit(1)
@@ -47,7 +56,7 @@ except ImportError as e:
 OK_VAL = 0
 NG_VAL = 1
 
-__version_short__ = f"0.0.12, python={platform.python_version()} {platform.architecture()[0]}"
+__version_short__ = f"0.0.13, python={platform.python_version()} {platform.architecture()[0]}"
 __version__ = f"{__version_short__}\n"
 __copyright__ = "pukkunk"
 __author__ = "pukkunk"
@@ -753,27 +762,22 @@ def court_matches(text, court_patterns):
 
 def detect_body_horizontal_bounds(image, columns):
     """ページ上下に連続する縦罫線を検出し、本文領域の左右端を返す。"""
-    gray = image.convert("L")
-    width, height = gray.size
+    gray = np.asarray(image.convert("L"))
+    width, height = image.size
 
     # 黒画素の総数ではなく、各x列で上下方向に連続する黒画素の最長区間を調べる。
     # 左右の本文境界線は途中で途切れないという前提で、ページ高の75%以上の連続線を候補にする。
     threshold = 100
     min_run = int(height * 0.75)
-    pixels = gray.load()
-    candidate_x = []
-    for x in range(width):
-        longest_run = 0
-        current_run = 0
-        for y in range(height):
-            if pixels[x, y] < threshold:
-                current_run += 1
-                if current_run > longest_run:
-                    longest_run = current_run
-            else:
-                current_run = 0
-        if longest_run >= min_run:
-            candidate_x.append(x)
+
+    # 各列について、黒画素の最長連続長をNumPyで計算する。
+    # 巨大な中間配列を複数作らないよう、累積計算と減算を同じ配列内で行う。
+    positions = np.arange(height, dtype=np.int32)[:, None]
+    longest_runs = np.where(gray < threshold, -1, positions)
+    np.maximum.accumulate(longest_runs, axis=0, out=longest_runs)
+    np.subtract(positions, longest_runs, out=longest_runs)
+    longest_runs = np.max(longest_runs, axis=0)
+    candidate_x = np.flatnonzero(longest_runs >= min_run).tolist()
 
     # 太い縦罫線で隣接列が複数候補になる場合は、ひとつの線としてまとめる。
     groups = []
@@ -820,31 +824,23 @@ def detect_body_horizontal_bounds(image, columns):
 
 def detect_body_vertical_bounds(image, columns):
     """ページ左右に連続する横罫線を検出し、本文領域の上下端を返す。"""
-    gray = image.convert("L")
-    width, height = gray.size
+    gray = np.asarray(image.convert("L"))
+    width, height = image.size
 
-    #修正: 各y行で左右方向に連続する黒画素の最長区間を調べる。
+    # 各y行で左右方向に連続する黒画素の最長区間を調べる。
     threshold = 100
     min_run = int(width * 0.75)
-    pixels = gray.load()
-    candidate_y = []
 
-    for y in range(height):
-        longest_run = 0
-        current_run = 0
+    # 各行について、黒画素の最長連続長をNumPyで計算する。
+    # 巨大な中間配列を複数作らないよう、累積計算と減算を同じ配列内で行う。
+    positions = np.arange(width, dtype=np.int32)[None, :]
+    longest_runs = np.where(gray < threshold, -1, positions)
+    np.maximum.accumulate(longest_runs, axis=1, out=longest_runs)
+    np.subtract(positions, longest_runs, out=longest_runs)
+    longest_runs = np.max(longest_runs, axis=1)
+    candidate_y = np.flatnonzero(longest_runs >= min_run).tolist()
 
-        for x in range(width):
-            if pixels[x, y] < threshold:
-                current_run += 1
-                if current_run > longest_run:
-                    longest_run = current_run
-            else:
-                current_run = 0
-
-        if longest_run >= min_run:
-            candidate_y.append(y)
-
-    #修正: 太い横罫線で隣接行が複数候補になる場合はまとめる。
+    # 太い横罫線で隣接行が複数候補になる場合はまとめる。
     groups = []
     for y in candidate_y:
         if not groups or y > groups[-1][-1] + 2:
@@ -857,7 +853,7 @@ def detect_body_vertical_bounds(image, columns):
         for group in groups
     ]
 
-    #修正: 本文領域の上下端を判定する。
+    # 本文領域の上下端を判定する。
     detection_error = (
         len(line_positions) < 2
         or line_positions[-1] - line_positions[0] < height * 0.4
@@ -880,6 +876,7 @@ def detect_body_vertical_bounds(image, columns):
     )
 
     return top, bottom
+
 
 def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
     """PDFをOCRし、次の段・次のページに続く公告を結合して抽出する。"""
@@ -1061,7 +1058,12 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
                 # PDFiumでページ全体を指定DPIで描画する。
                 # PDFに設定されたページ回転はrender()側で反映される。
                 # Pillow画像に変換してRGBに統一する。
-                full_image = page.render(scale=dpi / 72.0).to_pil().convert("RGB")
+                # PDFiumでページ全体を指定DPIで描画する。
+                # PDFに設定されたページ回転はrender()側で反映される。
+                # 既にRGBなら不要なconvert()を行わない。
+                full_image = page.render(scale=dpi / 72.0).to_pil()
+                if full_image.mode != "RGB":
+                    full_image = full_image.convert("RGB")
                 pixel_width, pixel_height = full_image.size
             finally:
                 page.close()
@@ -1321,13 +1323,14 @@ def process_pdf(pdf_path, ini_path, name, page_spec=None, output_dir=None):
         fp.write("ライブラリ版数:\n")
         fp.write(f"  pypdfium2: {get_package_version('pypdfium2')}\n")
         fp.write(f"  Pillow: {get_package_version('Pillow')}\n")
+        fp.write(f"  numpy: {get_package_version('numpy')}\n")
         fp.write(f"  ini_cfg_parser: {get_package_version('ini_cfg_parser')}\n")
         fp.write(f"OCRエンジン: {ocr} {get_ocr_version(ocr, ocr_executable)}\n")
         fp.write(f"解像度: {dpi} DPI\n")
         if ocr == "ndlocr-lite":
             fp.write(f"NDL OCR-Lite det-conf-threshold: {det_conf_threshold:.2f}\n")
             fp.write(f"NDL OCR-Lite det-score-threshold: {det_score_threshold:.2f}\n")
-            fp.write(f"NDL OCR-Lite det-iou-threshold: {det_score_threshold:.2f}\n")
+            fp.write(f"NDL OCR-Lite det-iou-threshold: {det_iou_threshold:.2f}\n")
         fp.write(f"エッジ強調: {edge_level}\n")
         fp.write("=" * 80 + "\n")
         fp.write(f"入力PDF: {pdf_path}\n")
