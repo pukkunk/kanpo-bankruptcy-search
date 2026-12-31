@@ -35,6 +35,7 @@
 - Python 3.11以降を想定
 - pypdfium2（PDFの読み込み・画像化）
 - Pillow（画像処理）
+- NumPy（画像データの配列処理）
 - ini_cfg_parser
 - Tesseract-OCR（Tesseractを使用する場合）
 - Tesseract-OCRの日本語言語データ `jpn`（Tesseractを使用する場合）
@@ -770,12 +771,13 @@ INIファイルの `[OCR]` セクションにある `中間データ出力` で�
 
 このリポジトリで公開しているスクリプト自体のライセンスは、リポジトリ内の [`LICENSE`](https://github.com/pukkunk/kanpo-bankruptcy-search/blob/main/LICENSE) に記載した **MIT License** です。
 
-このリポジトリでは、pypdfium2、Pillow、Tesseract-OCR、NDLOCR-Liteなどの外部ソフトウェア本体や実行ファイルをスクリプトに同梱して公開していません。必要なソフトウェアは利用者が各配布元から別途インストールします。pypdfium2の配布パッケージにはPDFiumのバイナリや関連ライセンス文書が含まれる場合があります。以下はライセンス情報を確認するための案内であり、外部ソフトウェアに対するライセンス許諾を行うものではありません。
+このリポジトリでは、pypdfium2、Pillow、NumPy、Tesseract-OCR、NDLOCR-Liteなどの外部ソフトウェア本体や実行ファイルをスクリプトに同梱して公開していません。必要なソフトウェアは利用者が各配布元から別途インストールします。
 
 | ソフトウェア | 用途 | ライセンス・確認事項 |
 |---|---|---|
 | [pypdfium2](https://pypi.org/project/pypdfium2/) | PDFの読み込み・画像化 | pypdfium2本体はApache-2.0またはBSD-3-Clause。内部で利用するPDFiumはBSD系ライセンスを基本とし、配布物には第三者ソフトウェアのライセンス条件が含まれる場合があります。再配布する場合は公式のライセンス情報と、インストールされた配布物に含まれるライセンス文書を確認してください。 |
 | [Pillow](https://pillow.readthedocs.io/) | 画像の処理 | HPND License。配布形態に応じて公式のライセンス情報を確認してください。 |
+| [NumPy](https://numpy.org/) | 画像データの配列処理・画像の切り出しなど | BSD 3-Clause License。NumPyのバイナリ配布物には、OpenBLASなど別のライセンスが適用される依存コンポーネントが含まれる場合があります。再配布する場合は公式のライセンス情報と、インストールされた配布物に含まれるライセンス文書を確認してください。 |
 | [ini_cfg_parser](https://pypi.org/project/ini-cfg-parser/) | INI設定ファイルの読み込み | MIT License |
 | [Tesseract-OCR](https://github.com/tesseract-ocr/tesseract) | OCRエンジン（選択時のみ） | Apache License 2.0。Tesseractは別途インストールして使用します。Tesseract自体の配布物には、依存ソフトウェアのライセンス条件も適用される場合があります。 |
 | [NDLOCR-Lite](https://github.com/ndl-lab/ndlocr-lite) | OCRエンジン（選択時のみ） | 国立国会図書館によるCC BY 4.0。別途インストールして使用します。NDLOCR-Lite本体および依存ライブラリのライセンス・表示条件は、[公式リポジトリのライセンス情報](https://github.com/ndl-lab/ndlocr-lite)を確認してください。 |
@@ -796,4 +798,4 @@ NDLOCR-Liteの配布物・モデルをこのリポジトリに同梱または再
 
 このスクリプト自身には、リポジトリ内の `LICENSE` ファイルに記載したMIT Licenseが適用されます。ただし、この記載は外部ソフトウェアのライセンスを変更するものではありません。
 
-PDFの読み込み・画像化には `pypdfium2`、画像処理には `Pillow` を使用します。`pypdfium2` 本体だけでなく、PDFiumや配布パッケージに含まれる第三者ソフトウェアのライセンス条件も確認してください。利用・再配布形態に応じた最終的なライセンス適合性は、利用者自身で確認してください。
+PDFの読み込み・画像化には `pypdfium2`、画像処理には `Pillow` と `NumPy` を使用します。各ライブラリ本体だけでなく、配布パッケージに含まれる第三者ソフトウェアのライセンス条件も確認してください。利用・再配布形態に応じた最終的なライセンス適合性は、利用者自身で確認してください。
