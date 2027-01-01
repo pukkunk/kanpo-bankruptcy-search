@@ -31,7 +31,7 @@
 
 ## 動作環境
 
-- Windows
+- Windows / Linux
 - Python 3.11以降を想定
 - pypdfium2（PDFの読み込み・画像化）
 - Pillow（画像処理）
@@ -41,6 +41,12 @@
 - Tesseract-OCRの日本語言語データ `jpn`（Tesseractを使用する場合）
 - NDL OCR-Lite（NDL OCR-Liteを使用する場合）
 - [uv](https://github.com/astral-sh/uv)（uvでインストールする場合）
+
+### 動作確認済み環境
+| OS | 環境 |
+|---|---|
+| Windows | Windows 11 |
+| Linux | Raspberry Pi 5(メモリ4GB) / Debian 13 (trixie) |
 
 ## ファイル構成
 
